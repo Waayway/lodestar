@@ -2,7 +2,8 @@ import * as React from "react"
 import { cn } from "@/lib/cn"
 
 // The machines table: lives in a bordered box that scrolls sideways on narrow screens, so
-// the page itself never does. Rows are separated by dotted rules, like soundings on a chart.
+// the page itself never does. Rows are separated by solid grid rules and lift to `panel-2`
+// under the pointer, like a console readout.
 
 function Table({
   className,
@@ -38,7 +39,7 @@ function TableBody({ className, ...props }: React.ComponentProps<"tbody">) {
 }
 
 function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
-  return <tr data-slot="table-row" className={className} {...props} />
+  return <tr data-slot="table-row" className={cn("hover:bg-panel-2", className)} {...props} />
 }
 
 function TableHead({ className, ...props }: React.ComponentProps<"th">) {
@@ -46,7 +47,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "border-line text-muted font-display tracking-label border-b px-3 py-2.5 text-xs font-medium whitespace-nowrap uppercase",
+        "border-line text-faint font-sans tracking-label bg-panel-2 border-b px-3 py-2 text-[10px] font-bold whitespace-nowrap uppercase",
         className
       )}
       {...props}
@@ -59,7 +60,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "border-line-soft border-b border-dotted px-3 py-3 align-middle",
+        "border-line border-b px-3 py-2.5 align-middle",
         className
       )}
       {...props}

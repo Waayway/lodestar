@@ -5,6 +5,7 @@ import type { AuditEvent } from "@/bindings/AuditEvent";
 import type { CheckoutStatus } from "@/bindings/CheckoutStatus";
 import type { DownReason } from "@/bindings/DownReason";
 import type { PromoteChannels } from "@/bindings/PromoteChannels";
+import type { HostRole } from "@/bindings/HostRole";
 import type { HostView } from "@/bindings/HostView";
 import type { PublicService } from "@/bindings/PublicService";
 import type { PublicServiceState } from "@/bindings/PublicServiceState";
@@ -103,6 +104,48 @@ export function hostTone(h: HostView): HostTone {
 /** The one rule for "needs attention": a failed or skipped apply, or an agent not answering. */
 export function needsAttention(t: HostTone): boolean {
   return t === "failed" || t === "skipped" || t === "warn";
+}
+
+/**
+ * The single fact a machine's status cell shows, in the order that matters: a running, failed
+ * or skipped apply first, then an agent that does not answer, then off, then how the machine
+ * stands against its channel. `behind` is the quiet sub-note, set only when nothing is wrong
+ * and the machine does not run its channel's newest commit.
+ */
+export function hostStatus(
+  h: HostView,
+  now: number,
+): { tone: HostTone; text: string; behind: string | null } {
+  const tone = hostTone(h);
+  switch (tone) {
+    case "running":
+    case "failed":
+    case "skipped":
+      return { tone, text: applyBadge(h.last_apply, h.checkout?.flake_path ?? null).text, behind: null };
+    case "warn":
+    case "off":
+      return { tone, text: onlineLabel(h, now), behind: null };
+    default:
+      return {
+        tone,
+        text: h.behind === 0 ? "Up to date" : "Applied",
+        behind: h.behind !== null && h.behind > 0 ? behindLabel(h.behind) : null,
+      };
+  }
+}
+
+/** A machine's role as a word; null when the host does not say what it is. */
+export function roleLabel(role: HostRole | null): string | null {
+  return role === null ? null : role === "server" ? "server" : "workstation";
+}
+
+/**
+ * Where a machine stands, as the row draws it: the host's own word, "home" when it says
+ * nothing. `away` is any location but home, which gets the cloud mark instead of the house.
+ */
+export function locationLabel(location: string | null): { text: string; away: boolean } {
+  const text = location ?? "home";
+  return { text, away: text !== "home" };
 }
 
 /** A sentence for an agent's answer to an apply the server sent it, or null when it started. */

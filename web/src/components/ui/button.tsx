@@ -3,8 +3,8 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/cn"
 import { Slot } from "radix-ui"
 
-// The chart's buttons: a solid ink button for the action, an outlined one beside it, and a
-// borderless one for quiet controls. Square-ish corners (--r-sm), 600 weight.
+// The console's buttons: a solid accent button for the action, an outlined one beside it, and
+// a borderless one for quiet controls. Square-ish corners (--r-sm), 600 weight.
 const buttonVariants = cva(
   "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-sm border font-semibold whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {

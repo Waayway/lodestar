@@ -225,6 +225,10 @@
                 inherit pkgs lib;
                 linksFrom = self.lib.linksFrom;
               };
+              hosts-from = import ./nix/tests/hosts-from.nix {
+                inherit pkgs lib;
+                hostsFrom = self.lib.hostsFrom;
+              };
             }
           ))
           {

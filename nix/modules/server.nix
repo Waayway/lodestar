@@ -74,6 +74,22 @@ let
         type = types.str;
         description = "Account that owns the host's flake checkout.";
       };
+      role = mkOption {
+        type = types.nullOr (
+          types.enum [
+            "server"
+            "workstation"
+          ]
+        );
+        default = null;
+        description = "What the host is for; null leaves it unsaid.";
+      };
+      location = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "hetzner";
+        description = "Where the host stands, free-form; null leaves it unsaid.";
+      };
     };
   };
 in
@@ -485,6 +501,8 @@ in
           user
           channel
           os
+          role
+          location
           ;
       }) cfg.hosts
     );

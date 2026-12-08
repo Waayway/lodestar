@@ -8,7 +8,7 @@ function lodestarIcon(name: string): icons.Icon | null {
 
 /**
  * A service's mark on a 34 px chip (the OS-tile style): its Simple Icons brand when the slug is
- * one we carry, else the Lodestar icon of that name, else the title's first letter in the serif.
+ * one we carry, else the Lodestar icon of that name, else the title's first letter in Manrope 800.
  */
 export function ServiceIcon({ icon, title }: { icon: string | null; title: string }) {
   const Glyph = icon !== null && !isBrand(icon) ? lodestarIcon(icon) : null;
@@ -19,7 +19,7 @@ export function ServiceIcon({ icon, title }: { icon: string | null; title: strin
       ) : Glyph ? (
         <Glyph className="size-4" />
       ) : (
-        <span className="font-display text-[17px] leading-none font-semibold">{title.slice(0, 1)}</span>
+        <span className="font-sans text-[17px] leading-none font-extrabold">{title.slice(0, 1)}</span>
       )}
     </div>
   );

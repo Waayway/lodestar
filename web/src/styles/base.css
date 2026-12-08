@@ -2,14 +2,14 @@
 @import "tw-animate-css";
 @import "./tokens.css";
 
-@import "@fontsource/ibm-plex-sans/latin-400.css";
-@import "@fontsource/ibm-plex-sans/latin-500.css";
-@import "@fontsource/ibm-plex-sans/latin-600.css";
-@import "@fontsource/ibm-plex-serif/latin-500.css";
-@import "@fontsource/ibm-plex-serif/latin-600.css";
-@import "@fontsource/ibm-plex-serif/latin-600-italic.css";
-@import "@fontsource/ibm-plex-mono/latin-400.css";
-@import "@fontsource/ibm-plex-mono/latin-500.css";
+@import "@fontsource/manrope/latin-400.css";
+@import "@fontsource/manrope/latin-500.css";
+@import "@fontsource/manrope/latin-600.css";
+@import "@fontsource/manrope/latin-700.css";
+@import "@fontsource/manrope/latin-800.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+@import "@fontsource/jetbrains-mono/latin-700.css";
 
 /* `dark:` follows the same rule as tokens.css: the data-theme override, else the system. */
 @custom-variant dark {
@@ -30,9 +30,11 @@
   --color-current: currentColor;
   --color-bg: var(--bg);
   --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
   --color-chip: var(--chip);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
+  --color-faint: var(--faint);
   --color-line: var(--line);
   --color-line-soft: var(--line-soft);
   --color-accent: var(--accent);
@@ -48,6 +50,7 @@
   --color-bad-soft: var(--bad-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-hetzner: var(--hetzner);
   --color-nix: var(--nix);
   --color-stable: var(--stable);
   --color-stable-line: var(--stable-line);
@@ -62,7 +65,6 @@
   --color-overlay: var(--overlay);
 
   --font-sans: var(--font);
-  --font-display: var(--display);
   --font-mono: var(--mono);
 
   --radius-*: initial;
@@ -71,19 +73,19 @@
   --radius-full: 9999px;
 
   --tracking-label: var(--label-ls);
-  --tracking-display: var(--display-ls);
 
   --animate-spin: spin 1.2s linear infinite;
+  --animate-pulse: pulse 1.4s ease-in-out infinite;
 }
 
 @layer base {
   * {
     @apply border-line outline-accent/60;
   }
-  /* On <html>, so the chart grid covers the whole canvas however short the page is. */
+  /* On <html>, so the instrument grid covers the whole canvas however short the page is. */
   html {
     background-color: var(--bg);
-    /* The chart grid: 32 px squares, faint enough to read over. */
+    /* The instrument grid: 32 px squares, barely there over the near-black page. */
     background-image:
       linear-gradient(var(--grid) 1px, transparent 1px),
       linear-gradient(90deg, var(--grid) 1px, transparent 1px);
@@ -92,8 +94,8 @@
   body {
     @apply text-fg font-sans antialiased;
     margin: 0;
-    font-size: 14px;
-    line-height: 1.45;
+    font-size: 13.5px;
+    line-height: 1.5;
   }
   .font-mono {
     font-feature-settings: "zero" 1;
@@ -105,11 +107,13 @@
 }
 
 /*
- * Only the building spinner moves (plus the dialog/sheet fade and slide), and nothing does
- * for readers who asked for less motion. Radix unmounts at once when there is no animation.
+ * Only the building spinner and the channel strip's build dot move (plus the dialog/sheet
+ * fade and slide), and nothing does for readers who asked for less motion. Radix unmounts at
+ * once when there is no animation.
  */
 @media (prefers-reduced-motion: reduce) {
   .animate-spin,
+  .animate-pulse,
   [data-slot="dialog-overlay"],
   [data-slot="dialog-content"],
   [data-slot="sheet-overlay"],

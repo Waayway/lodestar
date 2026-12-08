@@ -87,6 +87,8 @@ fn host(name: &str, channel: &str) -> ManagedHost {
         user: "u".into(),
         channel: channel.into(),
         os: "nixos".into(),
+        role: None,
+        location: None,
     }
 }
 

@@ -7,7 +7,7 @@ import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components
 import { channelRole } from "@/lib/format";
 
 /**
- * Every machine, by channel then name: a six-column table from 900 px, a list of cards below.
+ * Every machine, by channel then name: a four-column table from 900 px, a list of cards below.
  * Neither scrolls sideways; CSS shows the one that fits.
  */
 export function HostTable({
@@ -30,9 +30,6 @@ export function HostTable({
           <TableRow>
             <TableHead>Machine</TableHead>
             <TableHead>Status</TableHead>
-            <TableHead>Running</TableHead>
-            <TableHead>Behind</TableHead>
-            <TableHead>Software</TableHead>
             <TableHead>Last apply</TableHead>
             <TableHead>
               <span className="sr-only">Actions</span>

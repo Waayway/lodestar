@@ -25,6 +25,8 @@ mod tests {
         let host_view = HostView {
             name: "h".into(),
             os: "nixos".into(),
+            role: None,
+            location: None,
             channel: "stable".into(),
             online: OnlineState::On,
             last_seen: None,

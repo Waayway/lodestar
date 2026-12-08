@@ -55,6 +55,8 @@ pub(crate) async fn host_view_with(
     HostView {
         name: host.name.clone(),
         os: host.os.clone(),
+        role: host.role.clone(),
+        location: host.location.clone(),
         channel: host.channel.clone(),
         online,
         last_seen: peer.and_then(|peer| peer.last_seen).or(last_ok_at),

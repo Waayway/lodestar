@@ -18,7 +18,7 @@ pub use audit_event::AuditEvent;
 pub use builds_view::{BuildView, BuildsView, HostBuildView};
 pub use channel_build_view::ChannelBuildView;
 pub use channel_view::ChannelView;
-pub use host_view::{HostView, OnlineState};
+pub use host_view::{HostRole, HostView, OnlineState};
 pub use me::{ActDenied, Me};
 pub use promote_channels::PromoteChannels;
 pub use public_service::{PublicService, PublicServiceState};

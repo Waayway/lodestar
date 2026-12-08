@@ -2,7 +2,7 @@
 #
 # The value for `services.lodestar-server.hosts`: every configuration that enables
 # `services.lodestar-agent`, keyed by the agent's `hostName`, with the channel, OS, Nix
-# system and user read from that configuration.
+# system, user and (when the host sets them) role and location read from that configuration.
 { lib }:
 {
   nixosConfigurations ? { },
@@ -17,7 +17,12 @@ let
         agent = c.config.services.lodestar-agent;
       in
       lib.nameValuePair agent.hostName {
-        inherit (agent) channel user;
+        inherit (agent)
+          channel
+          user
+          role
+          location
+          ;
         inherit os;
         system = c.pkgs.stdenv.hostPlatform.system;
       }

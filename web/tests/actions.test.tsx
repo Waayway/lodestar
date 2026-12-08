@@ -5,9 +5,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChannelView } from "@/bindings/ChannelView";
 import type { HostView } from "@/bindings/HostView";
-import { ChannelCard } from "@/components/fleet/ChannelCard";
+import { ChannelStrip } from "@/components/fleet/ChannelStrip";
 import { HostRow } from "@/components/fleet/HostRow";
-import { PromoteDialog } from "@/components/fleet/PromoteCard";
+import { PromoteDialog } from "@/components/fleet/PromoteDialog";
 import { apply, fakeActions, host, me, NOW, REV, withActions } from "./helpers";
 
 /** The three viewers: a reader, an admin off the tailnet, an admin who may act. */
@@ -45,7 +45,7 @@ describe("HostRow actions", () => {
   it("has no log button before the first apply", () => {
     renderRow(host({ last_apply: null }));
     expect(screen.queryByRole("button", { name: /Show log/ })).toBeNull();
-    expect(screen.getByText("Never applied")).toBeTruthy();
+    expect(screen.getByText("never")).toBeTruthy();
   });
 
   it("applies newest on click, and not while an apply runs", async () => {
@@ -64,42 +64,41 @@ describe("HostRow actions", () => {
   });
 });
 
-describe("ChannelCard", () => {
-  const channel = (over: Partial<ChannelView>): ChannelView => ({
-    name: "unstable",
-    head: REV,
-    head_subject: "fix(users): linger",
-    build: null,
-    ...over,
-  });
+describe("ChannelStrip", () => {
+  const pair = { from: "unstable", to: "stable" };
+  const strip = (candidate: string | null, channels: ChannelView[]) =>
+    render(withActions(fakeActions(), <ChannelStrip channels={channels} pair={pair} candidate={candidate} />));
+  const channels: ChannelView[] = [
+    { name: "unstable", head: REV, head_subject: "fix(users): linger", build: null },
+    { name: "stable", head: "f".repeat(40), head_subject: "old", build: null },
+  ];
 
-  it("shows the head and how many machines are behind; applies to the channel", () => {
-    const actions = fakeActions();
-    const { container } = render(
-      withActions(
-        actions,
-        <ChannelCard
-          channel={channel({})}
-          hosts={[host({ name: "a", behind: 0 }), host({ name: "b", behind: 2 }), host({ name: "c", behind: null })]}
-          role="unstable"
-        />,
-      ),
-    );
-    expect(container.textContent).toContain("3 machines · 1 behind");
+  it("sizes to its content and shows each channel's pill and head", () => {
+    const { container } = strip(REV, channels);
+    const box = container.firstElementChild!;
+    expect(box.className).toContain("inline-flex");
+    expect(box.className.split(" ")).not.toContain("w-full");
+    expect(box.getAttribute("title")).toBe("unstable → stable");
+    expect(container.querySelector("[data-channel=unstable] [data-role=unstable]")!.textContent).toBe("unstable");
+    expect(container.querySelector("[data-channel=stable] [data-role=stable]")!.textContent).toBe("stable");
     expect(screen.getByText("0123456")).toBeTruthy();
-    expect(screen.getByText("fix(users): linger")).toBeTruthy();
-    expect(container.querySelector("[data-role=unstable]")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Apply newest to all on unstable" }));
-    expect(actions.applyChannel).toHaveBeenCalledWith("unstable");
+    expect(screen.getByText("fffffff")).toBeTruthy();
   });
 
-  it("can't apply without a head or without machines", () => {
-    render(withActions(fakeActions(), <ChannelCard channel={channel({ head: null })} hosts={[host({})]} role="stable" />));
-    expect(screen.getByText("No head: branch not in the mirror")).toBeTruthy();
-    expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(true);
+  it("shows the Promote button only when there is a candidate", () => {
+    strip(REV, channels);
+    expect(screen.getByRole("button", { name: "Promote 0123456" })).toBeTruthy();
     cleanup();
-    render(withActions(fakeActions(), <ChannelCard channel={channel({})} hosts={[]} role="stable" />));
-    expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(true);
+    strip(null, channels);
+    expect(screen.queryByRole("button", { name: /Promote/ })).toBeNull();
+    expect(screen.getByText("nothing to promote")).toBeTruthy();
+  });
+
+  it("says so when a channel has no head, and lists channels outside the pair", () => {
+    const { container } = strip(null, [...channels, { name: "edge", head: null, head_subject: null, build: null }]);
+    const edge = container.querySelector("[data-channel=edge]")!;
+    expect(edge.textContent).toContain("no head");
+    expect(edge.querySelector("[data-role=other]")!.textContent).toBe("edge");
   });
 });
 
@@ -134,11 +133,10 @@ describe("action buttons by viewer", () => {
       "applyHost",
     ],
     [
-      "ChannelCard",
-      (a, v) =>
-        render(withActions(a, <ChannelCard channel={channel} hosts={[host({})]} role="unstable" />, v)),
-      "Apply newest to all on unstable",
-      "applyChannel",
+      "ChannelStrip",
+      (a, v) => render(withActions(a, <ChannelStrip channels={channels} pair={pair} candidate={REV} />, v)),
+      "Promote 0123456",
+      "none",
     ],
     [
       "PromoteDialog",

@@ -16,7 +16,7 @@ use crate::state::{AppState, host_view};
 
 pub(super) fn find_host<'a>(state: &'a AppState, name: &str) -> Result<&'a ManagedHost, ApiError> {
     state
-        .hosts
+        .hosts()
         .iter()
         .find(|host| host.name.eq_ignore_ascii_case(name))
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("unknown host {name}")))

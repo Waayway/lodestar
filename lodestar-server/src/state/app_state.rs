@@ -10,6 +10,7 @@ use crate::auth::AuthState;
 use crate::builds::{BuildBackoff, BuildGate, Builder, PrebuildQueue, RemoteBuilder};
 use crate::config::{Link, ManagedHost, ServerConfig};
 use crate::mirror::Mirror;
+use crate::repos::Repos;
 use crate::tailscale::OnlineProvider;
 use crate::updates::nix_runner::{NixCommand, NixRunner};
 use crate::updates::updates_state::UpdatesState;
@@ -21,6 +22,9 @@ const BROADCAST_CAPACITY: usize = 256;
 pub struct AppState {
     pub db: DatabaseConnection,
     pub mirror: Arc<Mirror>,
+    /// The repos Lodestar manages (still one, `default`, wrapping `mirror`); the single place a
+    /// `Repo` or `ChannelKey` is resolved from.
+    pub repos: Repos,
     pub online: Arc<dyn OnlineProvider>,
     pub client: AgentClient,
     pub hosts: Vec<ManagedHost>,
@@ -89,9 +93,11 @@ impl AppState {
         });
         let builder = Arc::new(RemoteBuilder::from_config(&config));
         let builds = Arc::new(BuildGate::new(config.state_dir.join("builds")));
+        let repos = Repos::single(mirror.clone());
         Ok(Self {
             db,
             mirror,
+            repos,
             online,
             client: AgentClient::new()?,
             hosts,
@@ -124,5 +130,10 @@ impl AppState {
     /// Sends to dashboard clients; having none is fine.
     pub fn broadcast(&self, message: WsMessage) {
         let _ = self.tx.send(message);
+    }
+
+    /// The fleet's hosts: the single place hosts come from.
+    pub fn hosts(&self) -> &[ManagedHost] {
+        &self.hosts
     }
 }

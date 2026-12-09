@@ -28,7 +28,7 @@ pub async fn poll_once(state: &AppState) -> Vec<String> {
     let peers = state.online.peers().await;
     join_all(
         state
-            .hosts
+            .hosts()
             .iter()
             .map(|host| poll_host(state, host, &peers)),
     )

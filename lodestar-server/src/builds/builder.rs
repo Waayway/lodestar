@@ -185,48 +185,6 @@ fn log_excerpt(text: &str) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::log_excerpt;
-
-    #[test]
-    fn the_root_cause_comes_before_the_dependency_noise() {
-        let mut log = String::from(
-            "building '/nix/store/a-dep.drv'...\n\
-             error: builder for '/nix/store/a-dep.drv' failed with exit code 101;\n\
-             \x20      last 2 log lines:\n\
-             \x20      > error[E0425]: cannot find value `x`\n\
-             \x20      > aborting\n",
-        );
-        for n in 0..60 {
-            log.push_str(&format!(
-                "error: Cannot build '/nix/store/{n}-x.drv'.\n       Reason: 1 dependency failed.\n"
-            ));
-        }
-        let excerpt = log_excerpt(&log);
-        assert!(excerpt.starts_with("error: builder for '/nix/store/a-dep.drv' failed"));
-        assert!(excerpt.contains("cannot find value `x`"));
-        assert!(excerpt.contains("\n…\n"));
-        assert!(excerpt.ends_with("Reason: 1 dependency failed."));
-        assert!(!excerpt.contains("building '/nix/store/a-dep.drv'"));
-    }
-
-    #[test]
-    fn a_short_log_is_its_tail() {
-        let log = "copying path\nerror: path '/nix/store/x' is not valid\n";
-        assert_eq!(
-            log_excerpt(log),
-            "copying path\nerror: path '/nix/store/x' is not valid"
-        );
-    }
-
-    #[test]
-    fn only_dependency_errors_give_the_tail() {
-        let log = "error: Cannot build '/nix/store/x.drv'.\n       Reason: 1 dependency failed.\n";
-        assert_eq!(log_excerpt(log), log.trim_end());
-    }
-}
-
 impl RemoteBuilder {
     /// The builder `config.builds` describes, with the server's `nix`.
     pub fn from_config(config: &ServerConfig) -> Self {
@@ -523,5 +481,47 @@ impl Builder for RemoteBuilder {
             anyhow::bail!("{UNREACHABLE}{reason}");
         }
         anyhow::bail!("publishing {commit} failed: {reason}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::log_excerpt;
+
+    #[test]
+    fn the_root_cause_comes_before_the_dependency_noise() {
+        let mut log = String::from(
+            "building '/nix/store/a-dep.drv'...\n\
+             error: builder for '/nix/store/a-dep.drv' failed with exit code 101;\n\
+             \x20      last 2 log lines:\n\
+             \x20      > error[E0425]: cannot find value `x`\n\
+             \x20      > aborting\n",
+        );
+        for n in 0..60 {
+            log.push_str(&format!(
+                "error: Cannot build '/nix/store/{n}-x.drv'.\n       Reason: 1 dependency failed.\n"
+            ));
+        }
+        let excerpt = log_excerpt(&log);
+        assert!(excerpt.starts_with("error: builder for '/nix/store/a-dep.drv' failed"));
+        assert!(excerpt.contains("cannot find value `x`"));
+        assert!(excerpt.contains("\n…\n"));
+        assert!(excerpt.ends_with("Reason: 1 dependency failed."));
+        assert!(!excerpt.contains("building '/nix/store/a-dep.drv'"));
+    }
+
+    #[test]
+    fn a_short_log_is_its_tail() {
+        let log = "copying path\nerror: path '/nix/store/x' is not valid\n";
+        assert_eq!(
+            log_excerpt(log),
+            "copying path\nerror: path '/nix/store/x' is not valid"
+        );
+    }
+
+    #[test]
+    fn only_dependency_errors_give_the_tail() {
+        let log = "error: Cannot build '/nix/store/x.drv'.\n       Reason: 1 dependency failed.\n";
+        assert_eq!(log_excerpt(log), log.trim_end());
     }
 }

@@ -24,7 +24,7 @@ pub fn service_views(state: &AppState, peers: &HashMap<String, PeerInfo>) -> Vec
                 since: None,
             });
             let host_online = state
-                .hosts
+                .hosts()
                 .iter()
                 .any(|host| host.name == link.host)
                 .then(|| online_state(state, &link.host, peers));

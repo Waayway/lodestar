@@ -18,6 +18,8 @@ fn managed(name: &str, node_id: Option<&str>, dns_name: Option<&str>) -> Managed
         os: "linux".into(),
         node_id: node_id.map(Into::into),
         dns_name: dns_name.map(Into::into),
+        role: None,
+        location: None,
     }
 }
 

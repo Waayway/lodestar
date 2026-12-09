@@ -13,6 +13,8 @@ import {
   channelRole,
   checkoutFlags,
   fleetCounts,
+  groupHosts,
+  hostGroup,
   hostStatus,
   hostTone,
   locationLabel,
@@ -408,5 +410,44 @@ describe("hostTone and needs attention", () => {
           expect(c.updating).toBe(t === "running" ? 1 : 0);
           expect(c.attention).toBe(needsAttention(t) ? 1 : 0);
         }
+  });
+});
+
+describe("groupHosts", () => {
+  it("sections the machines by status, by channel then name inside a section", () => {
+    const groups = groupHosts([
+      host({ name: "desktop", channel: "unstable" }),
+      host({ name: "nas", channel: "stable", last_apply: apply({ state: "failed" }) }),
+      host({ name: "builder", channel: "stable", behind: 4 }),
+      host({ name: "router", channel: "stable", online: "off" }),
+      host({ name: "laptop", channel: "unstable", last_apply: apply({ state: "running" }) }),
+      host({ name: "monitor", channel: "stable", online: "agent_unreachable" }),
+      host({ name: "cache", channel: "stable", last_apply: apply({ state: "skipped", skip_reason: "dirty" }) }),
+    ]);
+    expect(groups.map((g) => [g.key, g.label, g.hosts.map((h) => h.name)])).toEqual([
+      ["attention", "Needs attention", ["cache", "monitor", "nas"]],
+      ["updating", "Updating", ["laptop"]],
+      ["off", "Off", ["router"]],
+      // Behind its channel is still applied, so `builder` is ok.
+      ["ok", "OK", ["builder", "desktop"]],
+    ]);
+  });
+  it("leaves out a section with no machines, and keeps every machine exactly once", () => {
+    expect(groupHosts([]).length).toBe(0);
+    const ok = host({ name: "desktop" });
+    expect(groupHosts([ok]).map((g) => g.key)).toEqual(["ok"]);
+
+    const onlines = ["on", "agent_unreachable", "off"] as const;
+    const states = [null, "idle", "running", "ok", "skipped", "failed"] as const;
+    const hosts = onlines.flatMap((online, index) =>
+      states.map((state, inner) =>
+        host({ name: `host-${index}-${inner}`, online, last_apply: state ? apply({ state }) : null }),
+      ),
+    );
+    const groups = groupHosts(hosts);
+    expect(groups.every((g) => g.hosts.length > 0)).toBe(true);
+    expect(groups.flatMap((g) => g.hosts).length).toBe(hosts.length);
+    // Every machine lands where its own status cell puts it.
+    for (const g of groups) for (const h of g.hosts) expect(hostGroup(h)).toBe(g.key);
   });
 });

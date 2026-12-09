@@ -1,14 +1,18 @@
+import { Fragment } from "preact";
 import type { HostView } from "@/bindings/HostView";
 import type { PromoteChannels } from "@/bindings/PromoteChannels";
 import { HostCard } from "@/components/fleet/HostCard";
 import { HostRow } from "@/components/fleet/HostRow";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { channelRole } from "@/lib/format";
+import { channelRole, type HostGroup, groupHosts } from "@/lib/format";
+import { hostGroupTone, toneText } from "@/lib/tones";
 
 /**
- * Every machine, by channel then name: a four-column table from 900 px, a list of cards below.
- * Neither scrolls sideways; CSS shows the one that fits.
+ * Every machine in sections by status — what needs attention first, then updating, off and
+ * ok — and by channel then name inside a section (`groupHosts`). A four-column table from
+ * 900 px, a list of cards below; neither scrolls sideways, CSS shows the one that fits. Both
+ * layouts take the same sections in the same order.
  */
 export function HostTable({
   hosts,
@@ -20,9 +24,7 @@ export function HostTable({
   promote: PromoteChannels | null;
 }) {
   if (hosts.length === 0) return <EmptyState title="No machines yet." />;
-  const sorted = [...hosts].sort(
-    (a, b) => a.channel.localeCompare(b.channel) || a.name.localeCompare(b.name),
-  );
+  const groups = groupHosts(hosts);
   return (
     <>
       <Table data-layout="table" boxClassName="hidden min-[900px]:block">
@@ -37,16 +39,44 @@ export function HostTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {sorted.map((h) => (
-            <HostRow key={h.name} host={h} now={now} channelRole={channelRole(h.channel, promote)} />
+          {groups.map((group) => (
+            <Fragment key={group.key}>
+              <TableRow data-group={group.key}>
+                <TableHead colSpan={4} scope="colgroup">
+                  <GroupLabel group={group} />
+                </TableHead>
+              </TableRow>
+              {group.hosts.map((h) => (
+                <HostRow key={h.name} host={h} now={now} channelRole={channelRole(h.channel, promote)} />
+              ))}
+            </Fragment>
           ))}
         </TableBody>
       </Table>
-      <ul data-layout="cards" className="m-0 flex list-none flex-col gap-3 p-0 min-[900px]:hidden">
-        {sorted.map((h) => (
-          <HostCard key={h.name} host={h} now={now} channelRole={channelRole(h.channel, promote)} />
+      <div data-layout="cards" className="flex flex-col gap-4 min-[900px]:hidden">
+        {groups.map((group) => (
+          <section key={group.key} data-group={group.key}>
+            <h3 className="font-sans tracking-label text-faint mt-0 mb-2 px-0.5 text-[10.5px] font-bold uppercase">
+              <GroupLabel group={group} />
+            </h3>
+            <ul className="m-0 flex list-none flex-col gap-3 p-0">
+              {group.hosts.map((h) => (
+                <HostCard key={h.name} host={h} now={now} channelRole={channelRole(h.channel, promote)} />
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
+    </>
+  );
+}
+
+/** A section's heading: its name in the state's colour, then how many machines are in it. */
+function GroupLabel({ group }: { group: HostGroup }) {
+  return (
+    <>
+      <span className={toneText[hostGroupTone[group.key]]}>{group.label}</span>
+      <span className="text-faint"> · {group.hosts.length}</span>
     </>
   );
 }

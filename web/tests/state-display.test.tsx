@@ -286,19 +286,19 @@ describe("Machines layout", () => {
     expect(box.className).toContain("min-[900px]:block");
     const table = box.querySelector("table")!;
     expect(table.className).not.toMatch(/min-w-/);
-    expect([...table.querySelectorAll("th")].map((th) => th.textContent)).toEqual([
+    expect([...table.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
       "Machine",
       "Status",
       "Last apply",
       "Actions",
     ]);
-    expect(table.querySelectorAll("tbody tr")[0].querySelectorAll("td")).toHaveLength(4);
+    expect(table.querySelectorAll("tbody tr[data-host]")[0].querySelectorAll("td")).toHaveLength(4);
     const cards = container.querySelector("[data-layout=cards]")!;
     expect(cards.className).toContain("min-[900px]:hidden");
-    // By channel, then name, like the table.
+    // By status section first (laptop's apply failed), then by channel and name, like the table.
     expect([...cards.querySelectorAll("li")].map((li) => li.getAttribute("data-host"))).toEqual([
-      "nixos-manager",
       "laptop",
+      "nixos-manager",
     ]);
   });
 
@@ -343,5 +343,64 @@ describe("Machines layout", () => {
     // The commit and duration the row no longer shows are here instead.
     expect(tip.textContent).toContain("0123456 · 10m ago");
     expect(tip.textContent).toContain("Behind: up to date");
+  });
+});
+
+describe("Machines status sections", () => {
+  // One machine per section, plus a second ok one to show the order inside a section.
+  const mixed: HostView[] = [
+    host({ name: "desktop", channel: "unstable", last_apply: apply({ state: "ok" }) }),
+    host({ name: "builder", channel: "stable", last_apply: apply({ state: "ok" }), behind: 3 }),
+    host({ name: "router", channel: "stable", online: "off", last_apply: apply({ state: "ok" }) }),
+    host({ name: "laptop", last_apply: apply({ state: "running", finished_at: null }) }),
+    host({ name: "monitor", online: "agent_unreachable", last_apply: apply({ state: "ok" }) }),
+    host({ name: "nas", last_apply: apply({ state: "failed", exit_code: 1 }) }),
+  ];
+  const show = (hosts = mixed) =>
+    render(withActions(fakeActions(), <HostTable hosts={hosts} now={NOW} promote={null} />));
+
+  /** A layout's section headings in DOM order: the table's row headers, the cards' own. */
+  const headings = (scope: Element) =>
+    [...scope.querySelectorAll("[data-group] > th, [data-group] > h3")].map((h) => h.textContent);
+
+  it("heads each section with its name and count, what needs attention first", () => {
+    const { container } = show();
+    for (const scope of [container.querySelector("table")!, container.querySelector("[data-layout=cards]")!])
+      expect(headings(scope)).toEqual(["Needs attention · 2", "Updating · 1", "Off · 1", "OK · 2"]);
+  });
+
+  it("puts the same machines in the same order in both layouts, by channel then name inside a section", () => {
+    const { container } = show();
+    const order = [
+      "monitor", // agent not answering
+      "nas", // apply failed
+      "laptop", // applying
+      "router", // off
+      "builder", // applied, stable, behind its channel
+      "desktop", // applied, unstable
+    ];
+    expect([...container.querySelectorAll("table tbody tr[data-host]")].map((r) => r.getAttribute("data-host"))).toEqual(
+      order,
+    );
+    expect([...container.querySelectorAll("[data-layout=cards] li")].map((c) => c.getAttribute("data-host"))).toEqual(
+      order,
+    );
+  });
+
+  it("draws no heading for a section with no machines", () => {
+    const { container } = show([host({ name: "desktop", last_apply: apply({ state: "ok" }) })]);
+    for (const scope of [container.querySelector("table")!, container.querySelector("[data-layout=cards]")!])
+      expect(headings(scope)).toEqual(["OK · 1"]);
+  });
+
+  it("colours a section's heading with the state it holds, and spans the whole table", () => {
+    const { container } = show();
+    const attention = container.querySelector("table [data-group=attention] th")!;
+    expect(attention.getAttribute("colspan")).toBe("4");
+    expect(attention.getAttribute("scope")).toBe("colgroup");
+    expect(attention.querySelector("span")!.className).toContain("text-bad");
+    expect(container.querySelector("table [data-group=ok] span")!.className).toContain("text-ok");
+    expect(container.querySelector("table [data-group=updating] span")!.className).toContain("text-info");
+    expect(container.querySelector("table [data-group=off] span")!.className).toContain("text-muted");
   });
 });

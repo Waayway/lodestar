@@ -26,7 +26,13 @@ import {
   Up,
   Workstation,
 } from "@/icons";
-import { type ApplyTone, type AuditLine, type HostTone, locationLabel } from "@/lib/format";
+import {
+  type ApplyTone,
+  type AuditLine,
+  type HostGroupKey,
+  type HostTone,
+  locationLabel,
+} from "@/lib/format";
 
 /** The colour families of the tokens. `neutral` is muted text on a chip. */
 export type Tone = "ok" | "info" | "warn" | "bad" | "accent" | "neutral";
@@ -115,6 +121,17 @@ export const hostStatusStyle: Record<HostTone, StateStyle & { icon: Icon }> = {
   off: { tone: "neutral", icon: Off },
   ok: { tone: "ok", icon: Applied },
   idle: { tone: "ok", icon: Applied },
+};
+
+/**
+ * A status section of the machines table (`groupHosts`): the colour of its heading. The
+ * section's own words say which state it holds, so the tint only repeats what is written.
+ */
+export const hostGroupTone: Record<HostGroupKey, Tone> = {
+  attention: "bad",
+  updating: "info",
+  off: "neutral",
+  ok: "ok",
 };
 
 /** A machine's role mark: the glyph alone; its tint comes from the machine's OS. */

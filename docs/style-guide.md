@@ -266,9 +266,12 @@ Components take typed props (types from `bindings/`); data and actions come only
 - **PromoteDialog** `{ candidate, pair: PromoteChannels, channels }` (`PromoteDialog.tsx`):
   the strip's Promote button and the confirmation behind it, which pins the commit it showed
   when it opened.
-- **HostTable** `{ hosts, now, promote }`: every machine, sorted by channel then name; an
-  empty state when there are none. Renders the table (from 900 px) and the card list
-  (below 900 px); CSS shows the one that fits.
+- **HostTable** `{ hosts, now, promote }`: every machine in sections by status (`groupHosts`):
+  "needs attention", "updating", "off", "ok", each section by channel then name, empty
+  sections left out. A section's heading is a slim uppercase label in the state's colour with
+  the count beside it (`hostGroupTone`). An empty state when there are no machines. Renders
+  the table (from 900 px) and the card list (below 900 px) with the same sections in the same
+  order; CSS shows the one that fits.
 - **UpdatesCard** `{ updates: UpdatesView, now }`: under the channel strip, only when software
   is tracked: each software's latest release, the last run per flake input and an outline
   "Check now" in an `ActGate`.

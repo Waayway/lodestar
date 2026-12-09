@@ -110,6 +110,7 @@ let
       os = "linux";
       system = "x86_64-linux";
       user = "alice";
+      dnsName = "box.example.ts.net";
     };
   };
   channelFails =

@@ -10,6 +10,7 @@ export function Section({
   title,
   icon: Glyph,
   label,
+  actions,
   className,
   children,
 }: {
@@ -17,12 +18,19 @@ export function Section({
   icon?: Icon;
   /** The section's accessible name when `title` is not plain text. */
   label?: string;
+  /** A control for the section, at the right end of the heading row (after the rule). */
+  actions?: ComponentChildren;
   className?: string;
   children: ComponentChildren;
 }) {
   return (
     <section aria-label={label} className={cn("min-w-0", className)}>
-      <SectionHeading icon={Glyph}>{title}</SectionHeading>
+      <div className="mb-2.5 flex items-center gap-2">
+        <SectionHeading icon={Glyph} className="mb-0 min-w-0 flex-1">
+          {title}
+        </SectionHeading>
+        {actions}
+      </div>
       {children}
     </section>
   );

@@ -1,6 +1,7 @@
 import { ApplyLogSheet } from "@/components/fleet/ApplyLogSheet";
 import { AuditList } from "@/components/fleet/AuditList";
 import { ChannelStrip } from "@/components/fleet/ChannelStrip";
+import { GroupToggle } from "@/components/fleet/GroupToggle";
 import { HostTable } from "@/components/fleet/HostTable";
 import { UpdatesCard } from "@/components/fleet/UpdatesCard";
 import { StatTile } from "@/components/fleet/StatTile";
@@ -9,6 +10,7 @@ import { Section } from "@/components/layout/Section";
 import { useAudit, useUpdates } from "@/connection/hooks";
 import { Applied, Attention, Audit, Building, Channel, Machines } from "@/icons";
 import { fleetCounts } from "@/lib/format";
+import { useGroupMode } from "@/lib/groupMode";
 import { useNow } from "@/lib/time";
 import type { Snapshot } from "@/bindings/Snapshot";
 
@@ -22,9 +24,7 @@ export function DashboardPage() {
         <>
           <Stats snap={snap} />
           <Channels snap={snap} now={now} />
-          <Section title="Machines" icon={Machines}>
-            <HostTable hosts={snap.hosts} now={now} promote={snap.promote} />
-          </Section>
+          <MachinesSection snap={snap} now={now} />
           <Section title="Audit" icon={Audit}>
             <AuditList events={audit} now={now} />
           </Section>
@@ -43,6 +43,19 @@ function Stats({ snap }: { snap: Snapshot }) {
       <StatTile icon={Building} tone="info" value={c.updating} label="updating" spin={c.updating > 0} />
       <StatTile icon={Attention} tone="bad" value={c.attention} label="need attention" />
     </section>
+  );
+}
+
+/**
+ * The machines, in the sections the viewer picked: the toggle sits at the right end of the
+ * heading row and the table takes the same mode, so both read one state (`useGroupMode`).
+ */
+function MachinesSection({ snap, now }: { snap: Snapshot; now: number }) {
+  const group = useGroupMode();
+  return (
+    <Section title="Machines" icon={Machines} actions={<GroupToggle {...group} />}>
+      <HostTable hosts={snap.hosts} now={now} promote={snap.promote} mode={group.mode} />
+    </Section>
   );
 }
 

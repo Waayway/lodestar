@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApplyRecord } from "@/bindings/ApplyRecord";
 import type { HostView } from "@/bindings/HostView";
+import type { Snapshot } from "@/bindings/Snapshot";
 import { BehindCount } from "@/components/fleet/BehindCount";
 import { HostRow } from "@/components/fleet/HostRow";
 import { HostTable } from "@/components/fleet/HostTable";
@@ -11,6 +12,9 @@ import { LivePill } from "@/components/fleet/LivePill";
 import { OnlineState } from "@/components/fleet/OnlineState";
 import { StatusBadge } from "@/components/fleet/StatusBadge";
 import { BrandIcon } from "@/icons/BrandIcon";
+import type { GroupMode } from "@/lib/format";
+import { GROUP_KEY } from "@/lib/groupMode";
+import { DashboardPage } from "@/pages/DashboardPage";
 import { apply, fakeActions, host, iconOf, NOW, REV, withActions } from "./helpers";
 
 function renderRow(h: HostView, actions = fakeActions()) {
@@ -277,7 +281,12 @@ describe("Machines layout", () => {
     host({ name: "laptop", os: "darwin", last_apply: apply({ state: "failed", exit_code: 1, message: "nix build failed" }) }),
   ];
   const renderTable = () =>
-    render(withActions(fakeActions(), <HostTable hosts={hosts} now={NOW} promote={{ from: "unstable", to: "stable" }} />));
+    render(
+      withActions(
+        fakeActions(),
+        <HostTable hosts={hosts} now={NOW} promote={{ from: "unstable", to: "stable" }} mode="status" />,
+      ),
+    );
 
   it("is a four-column table from 900 px and a card list below, with no minimum width", () => {
     const { container } = renderTable();
@@ -356,8 +365,8 @@ describe("Machines status sections", () => {
     host({ name: "monitor", online: "agent_unreachable", last_apply: apply({ state: "ok" }) }),
     host({ name: "nas", last_apply: apply({ state: "failed", exit_code: 1 }) }),
   ];
-  const show = (hosts = mixed) =>
-    render(withActions(fakeActions(), <HostTable hosts={hosts} now={NOW} promote={null} />));
+  const show = (hosts = mixed, mode: GroupMode = "status") =>
+    render(withActions(fakeActions(), <HostTable hosts={hosts} now={NOW} promote={null} mode={mode} />));
 
   /** A layout's section headings in DOM order: the table's row headers, the cards' own. */
   const headings = (scope: Element) =>
@@ -402,5 +411,120 @@ describe("Machines status sections", () => {
     expect(container.querySelector("table [data-group=ok] span")!.className).toContain("text-ok");
     expect(container.querySelector("table [data-group=updating] span")!.className).toContain("text-info");
     expect(container.querySelector("table [data-group=off] span")!.className).toContain("text-muted");
+  });
+});
+
+describe("Machines type sections", () => {
+  // A mixed fleet: servers, workstations, and a machine that does not say what it is.
+  const fleet: HostView[] = [
+    host({ name: "desktop", role: "workstation", channel: "unstable" }),
+    host({ name: "nas", role: "server", channel: "stable" }),
+    host({ name: "builder", role: null, channel: "stable" }),
+    host({ name: "laptop", role: "workstation", channel: "stable" }),
+  ];
+  const show = (hosts = fleet) =>
+    render(withActions(fakeActions(), <HostTable hosts={hosts} now={NOW} promote={null} mode="type" />));
+
+  const headings = (scope: Element) =>
+    [...scope.querySelectorAll("[data-group] > th, [data-group] > h3")].map((h) => h.textContent);
+
+  /** The role chip of a machine's table row, which carries the glyph for what it is. */
+  const roleChip = (container: Element, name: string) =>
+    container.querySelector(`table tr[data-host=${name}] span.bg-chip`)!;
+
+  it("heads each section with what the machines are and the count, servers first", () => {
+    const { container } = show();
+    for (const scope of [container.querySelector("table")!, container.querySelector("[data-layout=cards]")!])
+      expect(headings(scope)).toEqual(["Servers · 2", "Workstations · 2"]);
+  });
+
+  it("puts the same machines in the same order in both layouts, by channel then name inside a section", () => {
+    const { container } = show();
+    // `builder` says nothing about what it is, so it reads as a server.
+    const order = ["builder", "nas", "laptop", "desktop"];
+    expect([...container.querySelectorAll("table tbody tr[data-host]")].map((r) => r.getAttribute("data-host"))).toEqual(
+      order,
+    );
+    expect([...container.querySelectorAll("[data-layout=cards] li")].map((c) => c.getAttribute("data-host"))).toEqual(
+      order,
+    );
+  });
+
+  it("gives a machine the section its own role chip stands for, unset role included", () => {
+    const { container } = show();
+    const server = iconOf(roleChip(container, "nas"));
+    expect(iconOf(roleChip(container, "builder"))).toBe(server);
+    expect(iconOf(roleChip(container, "desktop"))).not.toBe(server);
+  });
+
+  it("draws no heading for a section with no machines", () => {
+    const { container } = show([host({ name: "nas", role: "server" })]);
+    for (const scope of [container.querySelector("table")!, container.querySelector("[data-layout=cards]")!])
+      expect(headings(scope)).toEqual(["Servers · 1"]);
+  });
+
+  it("keeps both headings quiet: what a machine is says nothing about its state", () => {
+    const { container } = show();
+    const server = container.querySelector("table [data-group=server] th")!;
+    expect(server.getAttribute("colspan")).toBe("4");
+    expect(server.querySelector("span")!.className).toContain("text-muted");
+    expect(container.querySelector("table [data-group=workstation] span")!.className).toContain("text-muted");
+  });
+});
+
+describe("the Machines grouping toggle", () => {
+  const snap = (): Snapshot => ({
+    hosts: [
+      host({ name: "desktop", role: "workstation", last_apply: apply({ state: "ok" }) }),
+      host({ name: "nas", role: "server", channel: "stable", last_apply: apply({ state: "ok" }) }),
+    ],
+    channels: [{ name: "unstable", head: REV, head_subject: "a commit", build: null }],
+    promote_candidate: null,
+    promote: null,
+    viewer: "alice@example.com",
+    demo: false,
+    services: [],
+  });
+  const show = () => render(withActions(fakeActions(), <DashboardPage />, { snapshot: snap() }));
+
+  /** The Machines section's headings: the sections of whichever grouping is on. */
+  const sections = (container: Element) =>
+    [...container.querySelectorAll("table [data-group] > th")].map((h) => h.textContent);
+
+  afterEach(() => localStorage.clear());
+
+  it("sits in the Machines heading row, beside the title", () => {
+    const { container } = show();
+    const toggle = screen.getByRole("group", { name: "Group machines by" });
+    const heading = [...container.querySelectorAll("h2")].find((h) => h.textContent === "Machines")!;
+    expect(toggle.closest("section")).toBe(heading.closest("section"));
+    expect(toggle.parentElement!.contains(heading)).toBe(true);
+  });
+
+  it("switches the sections, marks the mode that is on, and remembers the pick", () => {
+    const { container } = show();
+    const status = screen.getByRole("button", { name: "Status" });
+    const type = screen.getByRole("button", { name: "Type" });
+    expect(sections(container)).toEqual(["OK · 2"]);
+    expect(status.getAttribute("aria-pressed")).toBe("true");
+    expect(type.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(type);
+    expect(sections(container)).toEqual(["Servers · 1", "Workstations · 1"]);
+    expect(type.getAttribute("aria-pressed")).toBe("true");
+    expect(status.getAttribute("aria-pressed")).toBe("false");
+    expect(localStorage.getItem(GROUP_KEY)).toBe("type");
+
+    // Back to the grouping the table always had: the default is not worth storing.
+    fireEvent.click(status);
+    expect(sections(container)).toEqual(["OK · 2"]);
+    expect(localStorage.getItem(GROUP_KEY)).toBeNull();
+  });
+
+  it("starts in the stored grouping", () => {
+    localStorage.setItem(GROUP_KEY, "type");
+    const { container } = show();
+    expect(sections(container)).toEqual(["Servers · 1", "Workstations · 1"]);
+    expect(screen.getByRole("button", { name: "Type" }).getAttribute("aria-pressed")).toBe("true");
   });
 });

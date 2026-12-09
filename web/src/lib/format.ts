@@ -106,27 +106,54 @@ export function needsAttention(t: HostTone): boolean {
   return t === "failed" || t === "skipped" || t === "warn";
 }
 
-/** The sections the machines table is in, most urgent first. */
-export type HostGroupKey = "attention" | "updating" | "off" | "ok";
+/**
+ * How the machines table is cut into sections, as the viewer picked it (`lib/groupMode`). A
+ * third mode is this union, its sections in `GroupKeys`, a bucketing function and an entry in
+ * `GROUP_ORDER`, `GROUP_LABEL`, `hostGroup` and `hostGroupTone`.
+ */
+export type GroupMode = "status" | "type";
+
+/** The modes in the order the toggle offers them; the first is the default. */
+export const GROUP_MODES: readonly GroupMode[] = ["status", "type"];
+
+/** The sections each mode has; the keys of the modes do not overlap. */
+type GroupKeys = {
+  status: "attention" | "updating" | "off" | "ok";
+  type: HostRole;
+};
+
+/** The sections of one mode, or of any mode when it is not known which. */
+export type HostGroupKey<M extends GroupMode = GroupMode> = GroupKeys[M];
 
 /** One section of the machines table: its machines in the table's own order. */
-export type HostGroup = { key: HostGroupKey; label: string; hosts: HostView[] };
+export type HostGroup<M extends GroupMode = GroupMode> = {
+  key: HostGroupKey<M>;
+  label: string;
+  hosts: HostView[];
+};
 
-const HOST_GROUP_ORDER: HostGroupKey[] = ["attention", "updating", "off", "ok"];
+/** Each mode's sections in the order they are drawn. */
+const GROUP_ORDER: { [M in GroupMode]: readonly HostGroupKey<M>[] } = {
+  status: ["attention", "updating", "off", "ok"],
+  type: ["server", "workstation"],
+};
 
-const HOST_GROUP_LABEL: Record<HostGroupKey, string> = {
+/** Every section's heading. The two modes' keys do not overlap, so one map holds both. */
+const GROUP_LABEL: Record<HostGroupKey, string> = {
   attention: "Needs attention",
   updating: "Updating",
   off: "Off",
   ok: "OK",
+  server: "Servers",
+  workstation: "Workstations",
 };
 
 /**
- * Which section a machine belongs to, read off `hostTone`, so a machine sits under the state
- * its own status cell shows: what needs attention first, then an apply that runs, then off,
- * then everything that applied (behind its channel or not).
+ * Which status section a machine belongs to, read off `hostTone`, so a machine sits under the
+ * state its own status cell shows: what needs attention first, then an apply that runs, then
+ * off, then everything that applied (behind its channel or not).
  */
-export function hostGroup(h: HostView): HostGroupKey {
+function statusGroup(h: HostView): HostGroupKey<"status"> {
   const tone = hostTone(h);
   if (needsAttention(tone)) return "attention";
   if (tone === "running") return "updating";
@@ -135,22 +162,43 @@ export function hostGroup(h: HostView): HostGroupKey {
 }
 
 /**
- * The machines in sections by status, in `HOST_GROUP_ORDER`, each by channel then name as the
- * flat table was. Sections with no machines are left out, so nothing empty is drawn.
+ * What the machine is, as its own role chip reads it: a server unless the host says
+ * workstation, so a machine's section can never disagree with the mark on its row.
  */
-export function groupHosts(hosts: HostView[]): HostGroup[] {
+function typeGroup(h: HostView): HostGroupKey<"type"> {
+  return h.role ?? "server";
+}
+
+/** Which section a machine belongs to in a mode. */
+export function hostGroup(h: HostView, mode: GroupMode): HostGroupKey {
+  switch (mode) {
+    case "status":
+      return statusGroup(h);
+    case "type":
+      return typeGroup(h);
+  }
+}
+
+/**
+ * The machines in sections, in the mode's `GROUP_ORDER`, each by channel then name as the flat
+ * table was. Sections with no machines are left out, so nothing empty is drawn.
+ */
+export function groupHosts(hosts: HostView[], mode: GroupMode): HostGroup[] {
+  const order: readonly HostGroupKey[] = GROUP_ORDER[mode];
   const sections = new Map<HostGroupKey, HostView[]>();
   for (const h of hosts) {
-    const key = hostGroup(h);
+    const key = hostGroup(h, mode);
     sections.set(key, [...(sections.get(key) ?? []), h]);
   }
-  return HOST_GROUP_ORDER.filter((key) => sections.has(key)).map((key) => ({
-    key,
-    label: HOST_GROUP_LABEL[key],
-    hosts: sections
-      .get(key)!
-      .sort((a, b) => a.channel.localeCompare(b.channel) || a.name.localeCompare(b.name)),
-  }));
+  return order
+    .filter((key) => sections.has(key))
+    .map((key) => ({
+      key,
+      label: GROUP_LABEL[key],
+      hosts: sections
+        .get(key)!
+        .sort((a, b) => a.channel.localeCompare(b.channel) || a.name.localeCompare(b.name)),
+    }));
 }
 
 /**

@@ -106,6 +106,53 @@ export function needsAttention(t: HostTone): boolean {
   return t === "failed" || t === "skipped" || t === "warn";
 }
 
+/** The sections the machines table is in, most urgent first. */
+export type HostGroupKey = "attention" | "updating" | "off" | "ok";
+
+/** One section of the machines table: its machines in the table's own order. */
+export type HostGroup = { key: HostGroupKey; label: string; hosts: HostView[] };
+
+const HOST_GROUP_ORDER: HostGroupKey[] = ["attention", "updating", "off", "ok"];
+
+const HOST_GROUP_LABEL: Record<HostGroupKey, string> = {
+  attention: "Needs attention",
+  updating: "Updating",
+  off: "Off",
+  ok: "OK",
+};
+
+/**
+ * Which section a machine belongs to, read off `hostTone`, so a machine sits under the state
+ * its own status cell shows: what needs attention first, then an apply that runs, then off,
+ * then everything that applied (behind its channel or not).
+ */
+export function hostGroup(h: HostView): HostGroupKey {
+  const tone = hostTone(h);
+  if (needsAttention(tone)) return "attention";
+  if (tone === "running") return "updating";
+  if (tone === "off") return "off";
+  return "ok";
+}
+
+/**
+ * The machines in sections by status, in `HOST_GROUP_ORDER`, each by channel then name as the
+ * flat table was. Sections with no machines are left out, so nothing empty is drawn.
+ */
+export function groupHosts(hosts: HostView[]): HostGroup[] {
+  const sections = new Map<HostGroupKey, HostView[]>();
+  for (const h of hosts) {
+    const key = hostGroup(h);
+    sections.set(key, [...(sections.get(key) ?? []), h]);
+  }
+  return HOST_GROUP_ORDER.filter((key) => sections.has(key)).map((key) => ({
+    key,
+    label: HOST_GROUP_LABEL[key],
+    hosts: sections
+      .get(key)!
+      .sort((a, b) => a.channel.localeCompare(b.channel) || a.name.localeCompare(b.name)),
+  }));
+}
+
 /**
  * The single fact a machine's status cell shows, in the order that matters: a running, failed
  * or skipped apply first, then an agent that does not answer, then off, then how the machine

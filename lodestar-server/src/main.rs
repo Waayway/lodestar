@@ -4,7 +4,8 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use lodestar_server::config::{ServerConfig, load_hosts, load_links};
+use lodestar_server::config::{RepoConfig, ServerConfig, load_links};
+use lodestar_server::repos::load_all_hosts;
 use lodestar_server::{demo, server, tailscale};
 
 #[derive(Parser)]
@@ -68,14 +69,15 @@ async fn run(command: Command) -> anyhow::Result<()> {
             config: config_path,
         } => {
             let config = ServerConfig::load(&config_path)?;
-            let hosts = load_hosts(&config.hosts_file)?;
+            let repos = RepoConfig::read_all_from_file(&config_path)?;
+            let hosts = load_all_hosts(&repos)?;
             let links = match &config.links_file {
                 Some(path) => load_links(path)?,
                 None => Vec::new(),
             };
             let online =
                 tailscale::provider_from_config(&config.online, &config.tailscale_bin, &hosts)?;
-            server::start(config, hosts, links, online, false)
+            server::start(config, repos, hosts, links, online, false)
                 .await?
                 .wait()
                 .await

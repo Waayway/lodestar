@@ -8,6 +8,17 @@ use super::service_check::{CHECK_INTERVAL, Probers, check_round};
 use crate::builds::prebuild_new_heads;
 use crate::state::{AppState, channels};
 
+/// Fetches every configured repo's mirror concurrently (design 5): one repo's fetch failing is
+/// logged and does not stop or delay the others.
+pub async fn fetch_all_repos(state: &AppState) {
+    futures::future::join_all(state.repos.iter().map(|repo| async move {
+        if let Err(error) = repo.mirror.fetch().await {
+            eprintln!("lodestar-server: mirror fetch ({}): {error:#}", repo.name);
+        }
+    }))
+    .await;
+}
+
 /// Background loops: mirror fetch every `mirror_fetch_secs` (then prebuilds of moved channel
 /// heads, the first round of every head, and `ChannelsUpdated`) and
 /// agent polling every `poll_secs`, and service link checks every `CHECK_INTERVAL`. All run
@@ -21,9 +32,7 @@ pub fn spawn(state: AppState) -> Vec<tokio::task::JoinHandle<()>> {
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
-            if let Err(error) = mirror_state.mirror.fetch().await {
-                eprintln!("lodestar-server: mirror fetch: {error:#}");
-            }
+            fetch_all_repos(&mirror_state).await;
             prebuild_new_heads(&mirror_state).await;
             mirror_state.broadcast(WsMessage::ChannelsUpdated(channels(&mirror_state).await));
         }

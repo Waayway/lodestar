@@ -10,8 +10,9 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::auth::AuthState;
-use crate::config::{Link, ManagedHost, ServerConfig};
+use crate::config::{Link, ManagedHost, RepoConfig, ServerConfig};
 use crate::mirror::Mirror;
+use crate::repos::Repos;
 use crate::state::AppState;
 use crate::tailscale::OnlineProvider;
 use crate::{api, db, poller};
@@ -100,9 +101,11 @@ async fn bind(address: SocketAddr) -> anyhow::Result<(TcpListener, SocketAddr)> 
 }
 
 /// Starts the server and returns once it is listening on `config.listen` (and on
-/// `config.proxy.listen` when set).
+/// `config.proxy.listen` when set). `repos` is the parsed `repos` config (design 3.1); empty
+/// means the legacy single-repo shape, read from `config`'s own repo fields as today.
 pub async fn start(
     config: ServerConfig,
+    repos: Vec<RepoConfig>,
     hosts: Vec<ManagedHost>,
     links: Vec<Link>,
     online: Arc<dyn OnlineProvider>,
@@ -114,12 +117,19 @@ pub async fn start(
     config.check_updates()?;
     config.builds.check()?;
     let connection = db::connect(&config.state_dir).await?;
-    let mirror = Arc::new(Mirror::open_or_init(&config).await?);
+    let repos = if repos.is_empty() {
+        let mirror = Arc::new(Mirror::open_or_init(&config).await?);
+        Repos::single(mirror, hosts.clone())
+    } else {
+        Repos::from_configs(&repos, &config.state_dir).await?
+    };
+    let mirror = repos.default_repo().mirror.clone();
     let listen = config.listen;
     let proxy = config.proxy.clone();
     let metrics = config.metrics.clone();
     let mut state = AppState::new(Arc::new(config), connection, mirror, online, hosts)?;
-    state.builds.clear_stale_work(&state.mirror).await;
+    state.repos = repos;
+    state.builds.clear_stale_work_all(&state.repos).await;
     state.links = Arc::new(links);
     state.demo = demo;
     if let Some(proxy) = &proxy {

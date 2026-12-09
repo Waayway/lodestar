@@ -18,6 +18,7 @@ use super::result_file::{BuildResult, HostResult, is_built_here};
 use crate::clock;
 use crate::config::ManagedHost;
 use crate::mirror::Mirror;
+use crate::repos::Repos;
 use crate::state::AppState;
 
 /// How long a result file is kept after it was last written, unless a channel still points at it.
@@ -401,6 +402,19 @@ impl BuildGate {
     /// `builds/work/` and prunes the mirror's registrations of those worktrees. Errors are
     /// logged; this is cleanup.
     pub async fn clear_stale_work(&self, mirror: &Mirror) {
+        self.remove_work_dir();
+        mirror.prune_worktrees().await;
+    }
+
+    /// `clear_stale_work`, for every configured repo's mirror (design 5).
+    pub async fn clear_stale_work_all(&self, repos: &Repos) {
+        self.remove_work_dir();
+        for repo in repos.iter() {
+            repo.mirror.prune_worktrees().await;
+        }
+    }
+
+    fn remove_work_dir(&self) {
         let work = self.dir.join("work");
         match std::fs::remove_dir_all(&work) {
             Ok(()) => {}
@@ -410,7 +424,6 @@ impl BuildGate {
                 work.display()
             ),
         }
-        mirror.prune_worktrees().await;
     }
 
     /// The recorded result of `commit`, if there is a readable one.

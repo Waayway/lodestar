@@ -278,10 +278,18 @@ fn duplicate_repo_urls_are_an_error() {
 #[test]
 fn bad_repo_name_is_an_error() {
     for name in ["Alpha", "1alpha", "", "has_underscore", &"a".repeat(33)] {
-        let json = repos_json(&[repo_json(name, "https://example.com/alpha", "")]);
+        let json = repos_json(&[repo_json(
+            name,
+            "https://example.com/alpha",
+            r#","promote":null"#,
+        )]);
         assert!(RepoConfig::read_all(&json).is_err(), "{name:?}");
     }
-    let json = repos_json(&[repo_json("alpha-2", "https://example.com/alpha", "")]);
+    let json = repos_json(&[repo_json(
+        "alpha-2",
+        "https://example.com/alpha",
+        r#","promote":null"#,
+    )]);
     RepoConfig::read_all(&json).unwrap();
 }
 
@@ -312,7 +320,7 @@ fn fetch_token_file_needs_https_url() {
     let json = repo_json(
         "alpha",
         "git@example.com:alpha.git",
-        r#","fetch_token_file":"/run/token""#,
+        r#","fetch_token_file":"/run/token","promote":null"#,
     );
     let error = RepoConfig::read_all(&repos_json(&[json])).unwrap_err();
     assert!(error.to_string().contains("https://"), "{error}");
@@ -320,7 +328,7 @@ fn fetch_token_file_needs_https_url() {
     let ok = repo_json(
         "alpha",
         "https://example.com/alpha",
-        r#","fetch_token_file":"/run/token""#,
+        r#","fetch_token_file":"/run/token","promote":null"#,
     );
     RepoConfig::read_all(&repos_json(&[ok])).unwrap();
 }
@@ -328,13 +336,13 @@ fn fetch_token_file_needs_https_url() {
 #[test]
 fn bad_hosts_attr_is_an_error() {
     let bad = format!(
-        r#"{{"name":"alpha","url":"https://example.com/alpha","hosts":{{"kind":"flake","attr":"bad attr"}}}}"#
+        r#"{{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{{"kind":"flake","attr":"bad attr"}}}}"#
     );
     let error = RepoConfig::read_all(&repos_json(&[bad])).unwrap_err();
     assert!(error.to_string().contains("hosts.attr"), "{error}");
 
     let ok = format!(
-        r#"{{"name":"alpha","url":"https://example.com/alpha","hosts":{{"kind":"flake","attr":"lodestar.hosts"}}}}"#
+        r#"{{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{{"kind":"flake","attr":"lodestar.hosts"}}}}"#
     );
     RepoConfig::read_all(&repos_json(&[ok])).unwrap();
 }
@@ -346,7 +354,7 @@ fn updates_repo_rules() {
             r#"{{"repos":[
                 {{"name":"alpha","url":"https://example.com/alpha","push_url":"git@example.com:alpha.git",
                   "promote":{{"from":"unstable","to":"stable"}},"hosts":{{"kind":"flake"}}}},
-                {{"name":"beta","url":"https://example.com/beta","hosts":{{"kind":"flake"}}}}
+                {{"name":"beta","url":"https://example.com/beta","promote":null,"hosts":{{"kind":"flake"}}}}
             ],"updates":{updates}}}"#
         )
     }
@@ -369,12 +377,17 @@ fn updates_repo_rules() {
     assert!(error.to_string().contains("updates.repo"), "{error}");
 
     // The named repo's own promote target, not refused.
-    let error =
-        RepoConfig::read_all(&two_repos(r#"{"repo":"alpha","channel":"stable"}"#)).unwrap_err();
+    let error = RepoConfig::read_all(&two_repos(&format!(
+        r#"{{"repo":"alpha","channel":"stable",{software}}}"#
+    )))
+    .unwrap_err();
     assert!(error.to_string().contains("promote target"), "{error}");
 
     // Valid: explicit repo with push_url, channel not its promote target.
-    RepoConfig::read_all(&two_repos(r#"{"repo":"alpha","channel":"unstable"}"#)).unwrap();
+    RepoConfig::read_all(&two_repos(&format!(
+        r#"{{"repo":"alpha","channel":"unstable",{software}}}"#
+    )))
+    .unwrap();
 
     // Valid: several repos, nothing tracked, updates.repo left absent.
     RepoConfig::read_all(&two_repos(r#"{"channel":"dev"}"#)).unwrap();

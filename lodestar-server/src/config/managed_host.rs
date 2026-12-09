@@ -29,6 +29,16 @@ pub struct ManagedHost {
     pub location: Option<String>,
 }
 
+/// Host names become part of a flake attribute path (`.#…Configurations."<name>"`), so every
+/// caller that builds such a path must reject one that is not this. Checked once here, at
+/// load, so every list of hosts in the server already satisfies it.
+pub fn valid_host_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+}
+
 /// Reads `hosts.json`. Host names are compared case-insensitively everywhere, so two that
 /// differ only in case are refused.
 pub fn load_hosts(path: &Path) -> anyhow::Result<Vec<ManagedHost>> {
@@ -36,6 +46,13 @@ pub fn load_hosts(path: &Path) -> anyhow::Result<Vec<ManagedHost>> {
         .with_context(|| format!("reading hosts file {}", path.display()))?;
     let hosts: Vec<ManagedHost> = serde_json::from_str(&text)
         .with_context(|| format!("parsing hosts file {}", path.display()))?;
+    if let Some(host) = hosts.iter().find(|host| !valid_host_name(&host.name)) {
+        anyhow::bail!(
+            "hosts file {}: invalid host name {:?}",
+            path.display(),
+            host.name
+        );
+    }
     let mut seen = HashMap::new();
     for host in &hosts {
         if let Some(other) = seen.insert(host.name.to_lowercase(), &host.name) {
@@ -168,5 +185,20 @@ mod tests {
         assert_eq!(hosts[0].location.as_deref(), Some("home"));
         assert_eq!(hosts[1].role, Some(HostRole::Server));
         assert_eq!(hosts[1].location.as_deref(), Some("hetzner"));
+    }
+
+    #[test]
+    fn hosts_load_rejects_an_invalid_name() {
+        let dir =
+            std::env::temp_dir().join(format!("lodestar-hosts-invalid-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("hosts.json");
+        std::fs::write(
+            &path,
+            r#"[{"name":"a\"","system":"x86_64-linux","user":"u","channel":"main","os":"nixos"}]"#,
+        )
+        .unwrap();
+        assert!(load_hosts(&path).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

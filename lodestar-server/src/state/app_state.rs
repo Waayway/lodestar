@@ -98,7 +98,7 @@ impl AppState {
         });
         let builder = Arc::new(RemoteBuilder::from_config(&config));
         let builds = Arc::new(BuildGate::new(config.state_dir.join("builds")));
-        let repos = Repos::single(mirror.clone());
+        let repos = Repos::single(mirror.clone(), hosts.clone());
         Ok(Self {
             db,
             mirror,

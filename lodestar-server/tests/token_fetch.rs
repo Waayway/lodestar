@@ -78,6 +78,8 @@ fn config(state_dir: &Path, repo_url: &str) -> ServerConfig {
         builds: Default::default(),
         metrics: None,
         nix_bin: "nix".into(),
+        allowed_hosts: Vec::new(),
+        agent_token_files: Default::default(),
     }
 }
 

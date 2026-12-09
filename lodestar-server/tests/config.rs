@@ -335,15 +335,11 @@ fn fetch_token_file_needs_https_url() {
 
 #[test]
 fn bad_hosts_attr_is_an_error() {
-    let bad = format!(
-        r#"{{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{{"kind":"flake","attr":"bad attr"}}}}"#
-    );
+    let bad = r#"{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{"kind":"flake","attr":"bad attr"}}"#.to_string();
     let error = RepoConfig::read_all(&repos_json(&[bad])).unwrap_err();
     assert!(error.to_string().contains("hosts.attr"), "{error}");
 
-    let ok = format!(
-        r#"{{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{{"kind":"flake","attr":"lodestar.hosts"}}}}"#
-    );
+    let ok = r#"{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{"kind":"flake","attr":"lodestar.hosts"}}"#.to_string();
     RepoConfig::read_all(&repos_json(&[ok])).unwrap();
 }
 

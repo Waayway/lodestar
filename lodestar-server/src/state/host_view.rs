@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use lodestar_proto::{ActivationEvent, HostView, OnlineState};
 
-use super::AppState;
+use super::{AppState, repo_for_host};
 use crate::config::ManagedHost;
 use crate::db;
 use crate::tailscale::PeerInfo;
@@ -35,8 +35,8 @@ pub(crate) async fn host_view_with(
     };
     let behind = match &status {
         Some(status) => {
-            state
-                .mirror
+            let repo = repo_for_host(state, &host.name).await;
+            repo.mirror
                 .behind_count(&status.running, &host.channel)
                 .await
         }

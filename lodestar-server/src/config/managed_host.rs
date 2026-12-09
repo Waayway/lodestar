@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::Context;
+use lodestar_proto::HostRole;
 use serde::{Deserialize, Serialize};
 
 /// One host of the fleet, as listed in `hosts.json`.
@@ -20,6 +21,12 @@ pub struct ManagedHost {
     pub node_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dns_name: Option<String>,
+    /// What the machine is for. Optional: a host list written before this existed still loads.
+    #[serde(default)]
+    pub role: Option<HostRole>,
+    /// Where the machine stands ("home", "hetzner", ...). Free-form and optional.
+    #[serde(default)]
+    pub location: Option<String>,
 }
 
 /// Reads `hosts.json`. Host names are compared case-insensitively everywhere, so two that
@@ -114,18 +121,52 @@ fn valid_dns_name(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn hosts_load() {
-        let dir = std::env::temp_dir().join(format!("lodestar-hosts-{}", std::process::id()));
+    fn load(name: &str, json: &str) -> Vec<ManagedHost> {
+        let dir =
+            std::env::temp_dir().join(format!("lodestar-hosts-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("hosts.json");
-        std::fs::write(
-            &path,
-            r#"[{"name":"a","system":"x86_64-linux","user":"u","channel":"main","os":"nixos"}]"#,
-        )
-        .unwrap();
+        std::fs::write(&path, json).unwrap();
         let hosts = load_hosts(&path).unwrap();
-        assert_eq!(hosts[0].name, "a");
         std::fs::remove_dir_all(&dir).ok();
+        hosts
+    }
+
+    #[test]
+    fn hosts_load() {
+        let hosts = load(
+            "plain",
+            r#"[{"name":"a","system":"x86_64-linux","user":"u","channel":"main","os":"nixos"}]"#,
+        );
+        assert_eq!(hosts[0].name, "a");
+    }
+
+    /// A host list written before `role` and `location` existed still loads: both are unset.
+    #[test]
+    fn role_and_location_are_optional() {
+        let hosts = load(
+            "optional",
+            r#"[{"name":"a","system":"x86_64-linux","user":"u","channel":"main","os":"nixos"},
+                {"name":"b","system":"x86_64-linux","user":"u","channel":"main","os":"nixos","role":null,"location":null}]"#,
+        );
+        assert_eq!(hosts[0].role, None);
+        assert_eq!(hosts[0].location, None);
+        assert_eq!(hosts[1].role, None);
+        assert_eq!(hosts[1].location, None);
+    }
+
+    #[test]
+    fn role_and_location_are_read() {
+        let hosts = load(
+            "set",
+            r#"[{"name":"a","system":"aarch64-darwin","user":"u","channel":"main","os":"darwin",
+                 "role":"workstation","location":"home"},
+                {"name":"b","system":"x86_64-linux","user":"u","channel":"main","os":"nixos",
+                 "role":"server","location":"hetzner"}]"#,
+        );
+        assert_eq!(hosts[0].role, Some(HostRole::Workstation));
+        assert_eq!(hosts[0].location.as_deref(), Some("home"));
+        assert_eq!(hosts[1].role, Some(HostRole::Server));
+        assert_eq!(hosts[1].location.as_deref(), Some("hetzner"));
     }
 }

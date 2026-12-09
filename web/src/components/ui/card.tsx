@@ -1,7 +1,7 @@
 import * as React from "react"
 import { cn } from "@/lib/cn"
 
-/** A panel on the chart: hairline border, panel fill, 16 px inside, children 10 px apart. */
+/** A panel on the console: hairline border, panel fill, 16 px inside, children 10 px apart. */
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div

@@ -20,7 +20,7 @@ pub(super) async fn apply_channel(
     Path(channel): Path<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let hosts: Vec<&ManagedHost> = state
-        .hosts
+        .hosts()
         .iter()
         .filter(|host| host.channel == channel)
         .collect();

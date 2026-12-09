@@ -200,6 +200,7 @@ async fn state_with(links: Vec<Link>) -> (AppState, tempfile::TempDir) {
         deploy_key_file: None,
         state_dir: dir.path().join("state"),
         access: AccessConfig::Disabled,
+        allowed_hosts: Vec::new(),
         online: OnlineSource::Static {
             addresses: addresses.clone(),
         },
@@ -224,6 +225,8 @@ async fn state_with(links: Vec<Link>) -> (AppState, tempfile::TempDir) {
         os: "nixos".into(),
         node_id: None,
         dns_name: None,
+        role: None,
+        location: None,
     };
     let mut state =
         AppState::new(Arc::new(config), connection, mirror, online, vec![host]).unwrap();

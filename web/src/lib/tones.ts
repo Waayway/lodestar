@@ -10,19 +10,29 @@ import {
   Apply,
   Audit,
   Building,
+  Cloud,
   Disconnected,
   Down,
   Failed,
   Forbidden,
+  Home,
   type Icon,
   Idle,
   Off,
   Promote,
+  Server,
   Skipped,
   Unreachable,
   Up,
+  Workstation,
 } from "@/icons";
-import type { ApplyTone, AuditLine, HostTone } from "@/lib/format";
+import {
+  type ApplyTone,
+  type AuditLine,
+  type HostGroupKey,
+  type HostTone,
+  locationLabel,
+} from "@/lib/format";
 
 /** The colour families of the tokens. `neutral` is muted text on a chip. */
 export type Tone = "ok" | "info" | "warn" | "bad" | "accent" | "neutral";
@@ -99,6 +109,52 @@ export const hostStyle: Record<HostTone, Tone | null> = {
   idle: null,
 };
 
+/**
+ * A machine's consolidated status cell (`hostStatus`): the tone, icon and whether it spins.
+ * A machine that is behind but has nothing wrong reads as applied, with "N behind" beside it.
+ */
+export const hostStatusStyle: Record<HostTone, StateStyle & { icon: Icon }> = {
+  running: { tone: "info", icon: Building, spin: true },
+  failed: { tone: "bad", icon: Failed },
+  skipped: { tone: "warn", icon: Skipped },
+  warn: { tone: "warn", icon: Unreachable },
+  off: { tone: "neutral", icon: Off },
+  ok: { tone: "ok", icon: Applied },
+  idle: { tone: "ok", icon: Applied },
+};
+
+/**
+ * A section of the machines table (`groupHosts`), in either grouping mode: the colour of its
+ * heading. The section's own words say which state it holds, so the tint only repeats what is
+ * written; what a machine is says nothing about its state, so those two headings stay quiet.
+ */
+export const hostGroupTone: Record<HostGroupKey, Tone> = {
+  attention: "bad",
+  updating: "info",
+  off: "neutral",
+  ok: "ok",
+  server: "neutral",
+  workstation: "neutral",
+};
+
+/** A machine's role mark: the glyph alone; its tint comes from the machine's OS. */
+export const roleStyle: Record<"server" | "workstation", Icon> = {
+  server: Server,
+  workstation: Workstation,
+};
+
+/**
+ * Where a machine stands: the house at home, the cloud anywhere else. Hetzner has its own
+ * amber; another site is quiet, so one named location does not shout louder than the rest.
+ */
+export function locationStyle(location: string | null): { icon: Icon; className: string } {
+  const { text, away } = locationLabel(location);
+  return {
+    icon: away ? Cloud : Home,
+    className: text === "hetzner" ? "text-hetzner" : "text-faint",
+  };
+}
+
 /** The WebSocket feed's state (LivePill). Live and connecting are a dot. */
 export const feedStyle: Record<"connecting" | "live" | "waiting" | "forbidden", StateStyle> = {
   live: { tone: "ok", icon: null },
@@ -165,7 +221,7 @@ export function updateResultStyle(result: string): StateStyle & { icon: Icon } {
   return { tone: "bad", icon: Failed };
 }
 
-/** A channel head's build on the builder (ChannelCard): text and an icon, never colour alone. */
+/** A channel head's build on the builder (BuildsPage): text and an icon, never colour alone. */
 export const buildStyle: Record<"building" | "ok" | "failed", StateStyle & { icon: Icon }> = {
   building: { tone: "info", icon: Building, spin: true },
   ok: { tone: "ok", icon: Applied },

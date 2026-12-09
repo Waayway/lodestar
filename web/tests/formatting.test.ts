@@ -13,15 +13,22 @@ import {
   channelRole,
   checkoutFlags,
   fleetCounts,
+  GROUP_MODES,
+  groupHosts,
+  hostGroup,
+  hostStatus,
   hostTone,
+  locationLabel,
   needsAttention,
   onlineLabel,
   osBrand,
   osLabel,
+  roleLabel,
   shortRev,
   skipReasonText,
   triggerLabel,
 } from "@/lib/format";
+import { GROUP_KEY, readGroupMode, writeGroupMode } from "@/lib/groupMode";
 import { ago, durationLabel } from "@/lib/time";
 
 const REV = "0123456789abcdef0123456789abcdef01234567";
@@ -30,6 +37,8 @@ function host(over: Partial<HostView>): HostView {
   return {
     name: "desktop",
     os: "nixos",
+    role: null,
+    location: null,
     channel: "unstable",
     online: "on",
     last_seen: null,
@@ -140,6 +149,64 @@ describe("applyBadge", () => {
   });
   it("idle", () => {
     expect(applyBadge(apply({ state: "idle" }))).toEqual({ text: "Idle", tone: "idle" });
+  });
+});
+
+describe("hostStatus", () => {
+  const now = 10_000;
+  const text = (over: Partial<HostView>) => hostStatus(host(over), now);
+
+  it("takes the apply that is running, failed or was skipped first", () => {
+    expect(text({ online: "off", behind: 9, last_apply: apply({ state: "running" }) })).toEqual({
+      tone: "running",
+      text: "Applying",
+      behind: null,
+    });
+    expect(
+      text({ online: "agent_unreachable", last_apply: apply({ state: "failed", exit_code: 4 }) }),
+    ).toEqual({ tone: "failed", text: "Failed (exit 4)", behind: null });
+    expect(text({ online: "off", last_apply: apply({ state: "skipped", skip_reason: "dirty" }) })).toEqual({
+      tone: "skipped",
+      text: "Skipped: local changes in the checkout",
+      behind: null,
+    });
+  });
+
+  it("then an agent that does not answer, then off", () => {
+    expect(text({ online: "agent_unreachable" })).toEqual({
+      tone: "warn",
+      text: "Agent not answering",
+      behind: null,
+    });
+    expect(text({ online: "off", last_seen: now - 7200 })).toEqual({
+      tone: "off",
+      text: "Off · last seen 2h ago",
+      behind: null,
+    });
+  });
+
+  it("then how the machine stands, with the behind note only when nothing is wrong", () => {
+    expect(text({ behind: 0 })).toEqual({ tone: "ok", text: "Up to date", behind: null });
+    expect(text({ behind: 11 })).toEqual({ tone: "idle", text: "Applied", behind: "11 behind" });
+    expect(text({ behind: null })).toEqual({ tone: "idle", text: "Applied", behind: null });
+  });
+});
+
+describe("roleLabel", () => {
+  it("names the role, and says nothing when the host does not", () => {
+    expect(roleLabel("server")).toBe("server");
+    expect(roleLabel("workstation")).toBe("workstation");
+    expect(roleLabel(null)).toBeNull();
+  });
+});
+
+describe("locationLabel", () => {
+  it("reads an unset location as home, and anything else as away", () => {
+    expect(locationLabel(null)).toEqual({ text: "home", away: false });
+    expect(locationLabel("home")).toEqual({ text: "home", away: false });
+    expect(locationLabel("hetzner")).toEqual({ text: "hetzner", away: true });
+    // A site nobody has named yet needs no change here.
+    expect(locationLabel("office")).toEqual({ text: "office", away: true });
   });
 });
 
@@ -345,5 +412,132 @@ describe("hostTone and needs attention", () => {
           expect(c.updating).toBe(t === "running" ? 1 : 0);
           expect(c.attention).toBe(needsAttention(t) ? 1 : 0);
         }
+  });
+});
+
+describe("groupHosts by status", () => {
+  it("sections the machines by status, by channel then name inside a section", () => {
+    const groups = groupHosts(
+      [
+        host({ name: "desktop", channel: "unstable" }),
+        host({ name: "nas", channel: "stable", last_apply: apply({ state: "failed" }) }),
+        host({ name: "builder", channel: "stable", behind: 4 }),
+        host({ name: "router", channel: "stable", online: "off" }),
+        host({ name: "laptop", channel: "unstable", last_apply: apply({ state: "running" }) }),
+        host({ name: "monitor", channel: "stable", online: "agent_unreachable" }),
+        host({ name: "cache", channel: "stable", last_apply: apply({ state: "skipped", skip_reason: "dirty" }) }),
+      ],
+      "status",
+    );
+    expect(groups.map((g) => [g.key, g.label, g.hosts.map((h) => h.name)])).toEqual([
+      ["attention", "Needs attention", ["cache", "monitor", "nas"]],
+      ["updating", "Updating", ["laptop"]],
+      ["off", "Off", ["router"]],
+      // Behind its channel is still applied, so `builder` is ok.
+      ["ok", "OK", ["builder", "desktop"]],
+    ]);
+  });
+  it("leaves out a section with no machines, and keeps every machine exactly once", () => {
+    expect(groupHosts([], "status").length).toBe(0);
+    const ok = host({ name: "desktop" });
+    expect(groupHosts([ok], "status").map((g) => g.key)).toEqual(["ok"]);
+
+    const onlines = ["on", "agent_unreachable", "off"] as const;
+    const states = [null, "idle", "running", "ok", "skipped", "failed"] as const;
+    const hosts = onlines.flatMap((online, index) =>
+      states.map((state, inner) =>
+        host({ name: `host-${index}-${inner}`, online, last_apply: state ? apply({ state }) : null }),
+      ),
+    );
+    const groups = groupHosts(hosts, "status");
+    expect(groups.every((g) => g.hosts.length > 0)).toBe(true);
+    expect(groups.flatMap((g) => g.hosts).length).toBe(hosts.length);
+    // Every machine lands where its own status cell puts it.
+    for (const g of groups) for (const h of g.hosts) expect(hostGroup(h, "status")).toBe(g.key);
+  });
+});
+
+describe("groupHosts by type", () => {
+  it("sections the machines by what they are, servers first, by channel then name inside", () => {
+    const groups = groupHosts(
+      [
+        host({ name: "desktop", role: "workstation", channel: "unstable" }),
+        host({ name: "nas", role: "server", channel: "stable" }),
+        host({ name: "laptop", role: "workstation", channel: "stable" }),
+        host({ name: "builder", role: "server", channel: "stable" }),
+      ],
+      "type",
+    );
+    expect(groups.map((g) => [g.key, g.label, g.hosts.map((h) => h.name)])).toEqual([
+      ["server", "Servers", ["builder", "nas"]],
+      ["workstation", "Workstations", ["laptop", "desktop"]],
+    ]);
+  });
+
+  it("puts a machine that does not say what it is with the servers, as its role chip reads it", () => {
+    expect(hostGroup(host({ role: null }), "type")).toBe("server");
+    expect(groupHosts([host({ name: "mystery", role: null })], "type").map((g) => g.key)).toEqual(["server"]);
+  });
+
+  it("leaves out a section with no machines, and keeps every machine exactly once", () => {
+    expect(groupHosts([], "type").length).toBe(0);
+    expect(groupHosts([host({ name: "desktop", role: "workstation" })], "type").map((g) => g.key)).toEqual([
+      "workstation",
+    ]);
+
+    const roles = ["server", "workstation", null] as const;
+    const hosts = roles.map((role, index) => host({ name: `host-${index}`, role }));
+    const groups = groupHosts(hosts, "type");
+    expect(groups.every((g) => g.hosts.length > 0)).toBe(true);
+    expect(groups.flatMap((g) => g.hosts).length).toBe(hosts.length);
+    for (const g of groups) for (const h of g.hosts) expect(hostGroup(h, "type")).toBe(g.key);
+  });
+
+  it("does not care about a machine's status: the same machine sits under its own type", () => {
+    const states = [null, "running", "ok", "skipped", "failed"] as const;
+    for (const state of states)
+      for (const role of ["server", "workstation"] as const)
+        expect(hostGroup(host({ role, last_apply: state ? apply({ state }) : null }), "type")).toBe(role);
+  });
+});
+
+describe("the stored grouping mode", () => {
+  it("falls back to status when nothing is stored, the value is junk, or storage throws", () => {
+    expect(readGroupMode({ getItem: () => null })).toBe("status");
+    expect(readGroupMode({ getItem: () => "location" })).toBe("status");
+    expect(
+      readGroupMode({
+        getItem: () => {
+          throw new Error("blocked");
+        },
+      }),
+    ).toBe("status");
+  });
+
+  it("reads back every mode the toggle offers", () => {
+    for (const mode of GROUP_MODES) expect(readGroupMode({ getItem: () => mode })).toBe(mode);
+  });
+
+  it("stores a mode under one key, clears the key for the default, and survives blocked storage", () => {
+    const store = new Map<string, string>();
+    const storage = {
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    writeGroupMode("type", storage);
+    expect([...store]).toEqual([[GROUP_KEY, "type"]]);
+    writeGroupMode("status", storage);
+    expect(store.size).toBe(0);
+
+    const broken = {
+      setItem: () => {
+        throw new Error("blocked");
+      },
+      removeItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(() => writeGroupMode("type", broken)).not.toThrow();
+    expect(() => writeGroupMode("status", broken)).not.toThrow();
   });
 });

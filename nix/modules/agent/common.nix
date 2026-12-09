@@ -71,6 +71,33 @@ in
       description = "Branch of the repository this host follows.";
     };
 
+    role = mkOption {
+      type = types.nullOr (
+        types.enum [
+          "server"
+          "workstation"
+        ]
+      );
+      default = null;
+      example = "workstation";
+      description = ''
+        What this host is for, shown as its icon in the dashboard's machine list. Null leaves
+        it unsaid, which the dashboard draws like a server. Only read through
+        `lodestar.lib.hostsFrom`; the agent itself does not use it.
+      '';
+    };
+
+    location = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "hetzner";
+      description = ''
+        Where this host stands, shown as a tag in the dashboard's machine list. Free-form
+        ("home", "hetzner", ...); null leaves it unsaid, which the dashboard draws as "home".
+        Only read through `lodestar.lib.hostsFrom`; the agent itself does not use it.
+      '';
+    };
+
     managerHost = mkOption {
       type = types.str;
       example = "manager";

@@ -190,7 +190,7 @@ impl BuildGate {
             }
             hosts.extend(
                 state
-                    .hosts
+                    .hosts()
                     .iter()
                     .filter(|host| &host.channel == channel && is_built_here(host))
                     .filter(|host| {
@@ -243,7 +243,7 @@ impl BuildGate {
         let mut advanced = false;
         for channel in channels {
             let channel_hosts: Vec<&ManagedHost> = state
-                .hosts
+                .hosts()
                 .iter()
                 .filter(|host| &host.channel == channel && is_built_here(host))
                 .collect();
@@ -356,7 +356,7 @@ impl BuildGate {
                 // Every channel of a recorded host may advance (an update bumps hosts of
                 // several channels at once).
                 let hosts: Vec<ManagedHost> = task_state
-                    .hosts
+                    .hosts()
                     .iter()
                     .filter(|host| results.contains_key(&host.name) && is_built_here(host))
                     .cloned()

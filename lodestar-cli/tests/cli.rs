@@ -37,6 +37,30 @@ async fn status_lists_seven_hosts() {
     assert!(out.contains("desktop") && out.contains("laptop-1"), "{out}");
 }
 
+/// The exact table `lodestar status` prints right after the demo starts, before any poll
+/// reaches a host: every host still reads `agent-down` or `offline`, and `running`/`behind`/
+/// `last apply` are all `-`, so nothing here depends on a commit hash or elapsed time.
+#[tokio::test]
+async fn status_output_is_pinned() {
+    let (_demo_handle, client) = start().await;
+    let (code, out) = go(&client, Command::Status).await;
+    assert_eq!(code, 0);
+    assert_eq!(
+        out,
+        concat!(
+            "HOST         OS      CHANNEL   ONLINE      RUNNING  BEHIND  LAST APPLY\n",
+            "laptop-1     darwin  unstable  agent-down  -        -       -\n",
+            "laptop-2     darwin  unstable  offline     -        -       -\n",
+            "desktop      linux   unstable  agent-down  -        -       -\n",
+            "workstation  linux   unstable  agent-down  -        -       -\n",
+            "server-1     linux   stable    agent-down  -        -       -\n",
+            "vpn          linux   stable    agent-down  -        -       -\n",
+            "media        linux   stable    agent-down  -        -       -\n",
+        ),
+        "{out}"
+    );
+}
+
 #[tokio::test]
 async fn rebuild_desktop_wait_succeeds() {
     let (_demo_handle, client) = start().await;

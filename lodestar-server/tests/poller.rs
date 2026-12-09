@@ -208,6 +208,8 @@ fn host() -> ManagedHost {
         node_id: None,
         dns_name: None,
         os: "nixos".into(),
+        role: None,
+        location: None,
     }
 }
 
@@ -252,6 +254,7 @@ async fn env_in(
         deploy_key_file: None,
         state_dir: dir.path().join("state"),
         access: AccessConfig::Disabled,
+        allowed_hosts: Vec::new(),
         online: OnlineSource::Static {
             addresses: addresses.clone(),
         },

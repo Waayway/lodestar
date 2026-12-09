@@ -8,7 +8,7 @@ import {
 } from "@/icons"
 import { useTheme } from "@/lib/theme"
 
-/** Toasts in the chart's panel colours, following the theme the header toggle resolved. */
+/** Toasts in the console's panel colours, following the theme the header toggle resolved. */
 const Toaster = ({ ...props }: ToasterProps) => {
   const { resolved } = useTheme()
   return (

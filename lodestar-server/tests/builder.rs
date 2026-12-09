@@ -27,6 +27,8 @@ fn host(name: &str, os: &str) -> ManagedHost {
         os: os.into(),
         node_id: None,
         dns_name: None,
+        role: None,
+        location: None,
     }
 }
 

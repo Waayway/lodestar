@@ -1,16 +1,16 @@
 import { ApplyLogSheet } from "@/components/fleet/ApplyLogSheet";
 import { AuditList } from "@/components/fleet/AuditList";
-import { ChannelCard } from "@/components/fleet/ChannelCard";
+import { ChannelStrip } from "@/components/fleet/ChannelStrip";
+import { GroupToggle } from "@/components/fleet/GroupToggle";
 import { HostTable } from "@/components/fleet/HostTable";
-import { PromoteCard } from "@/components/fleet/PromoteCard";
 import { UpdatesCard } from "@/components/fleet/UpdatesCard";
 import { StatTile } from "@/components/fleet/StatTile";
 import { PageShell } from "@/components/layout/PageShell";
 import { Section } from "@/components/layout/Section";
 import { useAudit, useUpdates } from "@/connection/hooks";
 import { Applied, Attention, Audit, Building, Channel, Machines } from "@/icons";
-import { cn } from "@/lib/cn";
-import { channelRole, fleetCounts } from "@/lib/format";
+import { fleetCounts } from "@/lib/format";
+import { useGroupMode } from "@/lib/groupMode";
 import { useNow } from "@/lib/time";
 import type { Snapshot } from "@/bindings/Snapshot";
 
@@ -24,9 +24,7 @@ export function DashboardPage() {
         <>
           <Stats snap={snap} />
           <Channels snap={snap} now={now} />
-          <Section title="Machines" icon={Machines}>
-            <HostTable hosts={snap.hosts} now={now} promote={snap.promote} />
-          </Section>
+          <MachinesSection snap={snap} now={now} />
           <Section title="Audit" icon={Audit}>
             <AuditList events={audit} now={now} />
           </Section>
@@ -48,50 +46,31 @@ function Stats({ snap }: { snap: Snapshot }) {
   );
 }
 
-/** Channel cards, with the promote card between the promote pair when there is a candidate. */
+/**
+ * The machines, in the sections the viewer picked: the toggle sits at the right end of the
+ * heading row and the table takes the same mode, so both read one state (`useGroupMode`).
+ */
+function MachinesSection({ snap, now }: { snap: Snapshot; now: number }) {
+  const group = useGroupMode();
+  return (
+    <Section title="Machines" icon={Machines} actions={<GroupToggle {...group} />}>
+      <HostTable hosts={snap.hosts} now={now} promote={snap.promote} mode={group.mode} />
+    </Section>
+  );
+}
+
+/** The channel strip, and the software updates panel under it when software is tracked. */
 function Channels({ snap, now }: { snap: Snapshot; now: number }) {
   const updates = useUpdates();
-  const pair = snap.promote;
-  const showPromote = snap.promote_candidate !== null && pair !== null;
-  const from = pair && snap.channels.find((c) => c.name === pair.from);
-  const to = pair && snap.channels.find((c) => c.name === pair.to);
-  const between = showPromote && from && to;
-  const rest = between ? snap.channels.filter((c) => c !== from && c !== to) : snap.channels;
-  const card = (c: (typeof snap.channels)[number]) => (
-    <ChannelCard
-      key={c.name}
-      channel={c}
-      hosts={snap.hosts.filter((h) => h.channel === c.name)}
-      role={channelRole(c.name, pair)}
-    />
-  );
-  const promoteCard = showPromote && (
-    <PromoteCard candidate={snap.promote_candidate!} pair={pair!} channels={snap.channels} />
-  );
   return (
     <Section title="Channels" icon={Channel}>
-      <div
-        className={cn(
-          "grid grid-cols-1 items-stretch gap-3",
-          between && rest.length === 0
-            ? "min-[900px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]"
-            : "min-[900px]:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]",
+      <div className="flex flex-col items-start gap-3">
+        <ChannelStrip channels={snap.channels} pair={snap.promote} candidate={snap.promote_candidate} />
+        {updates !== null && updates.software.length > 0 && (
+          <div className="w-full">
+            <UpdatesCard updates={updates} now={now} />
+          </div>
         )}
-      >
-        {between ? (
-          <>
-            {card(from)}
-            {promoteCard}
-            {card(to)}
-            {rest.map(card)}
-          </>
-        ) : (
-          <>
-            {snap.channels.map(card)}
-            {promoteCard}
-          </>
-        )}
-        {updates !== null && updates.software.length > 0 && <UpdatesCard updates={updates} now={now} />}
       </div>
     </Section>
   );

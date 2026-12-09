@@ -5,7 +5,10 @@ use anyhow::Context;
 use lodestar_proto::PromoteChannels;
 use serde::{Deserialize, Serialize};
 
-use super::{AccessConfig, BuildsConfig, MetricsConfig, OnlineSource, ProxyConfig, UpdatesConfig};
+use super::{
+    AccessConfig, BuildsConfig, HostsSource, MetricsConfig, OnlineSource, ProxyConfig, RepoConfig,
+    UpdatesConfig,
+};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ServerConfig {
@@ -21,6 +24,11 @@ pub struct ServerConfig {
     pub deploy_key_file: Option<PathBuf>,
     pub state_dir: PathBuf,
     pub access: AccessConfig,
+    /// Host names (and extra addresses) the tailnet listener answers to besides its listen
+    /// address, e.g. the MagicDNS short name and FQDN; any other `Host` is refused (DNS
+    /// rebinding). Absent means the listen address only (and `localhost` on loopback).
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
     pub online: OnlineSource,
     #[serde(default = "default_mirror_fetch_secs")]
     pub mirror_fetch_secs: u64,
@@ -68,7 +76,40 @@ impl ServerConfig {
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("reading config {}", path.display()))?;
-        serde_json::from_str(&text).with_context(|| format!("parsing config {}", path.display()))
+        Self::parse(&text).with_context(|| format!("parsing config {}", path.display()))
+    }
+
+    /// Reads `repos`, or the old shape as one repo named `default` (design 3.1), validates it,
+    /// then builds the `ServerConfig` the rest of the server reads today: with the new shape
+    /// the legacy fields come from the first repo, so `main.rs` and `mirror/git_mirror.rs` do
+    /// not need to change before they read the repo list directly (design 3.1, PR 5).
+    fn parse(text: &str) -> anyhow::Result<Self> {
+        let repos = RepoConfig::read_all(text)?;
+        let mut value: serde_json::Value = serde_json::from_str(text)?;
+        if let Some(object) = value.as_object_mut()
+            && object.remove("repos").is_some()
+        {
+            let first = &repos[0];
+            object.insert(
+                "repo_url".into(),
+                serde_json::Value::String(first.url.clone()),
+            );
+            object.insert(
+                "push_url".into(),
+                serde_json::Value::String(first.push_url.clone().unwrap_or_default()),
+            );
+            object.insert(
+                "deploy_key_file".into(),
+                serde_json::to_value(&first.deploy_key_file)?,
+            );
+            object.insert("promote".into(), serde_json::to_value(&first.promote)?);
+            let hosts_file = match &first.hosts {
+                HostsSource::File { path } => path.clone(),
+                HostsSource::Flake { .. } => PathBuf::new(),
+            };
+            object.insert("hosts_file".into(), serde_json::to_value(&hosts_file)?);
+        }
+        Ok(serde_json::from_value(value)?)
     }
 }
 

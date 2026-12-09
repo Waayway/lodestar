@@ -68,7 +68,7 @@ pub async fn prebuild_new_heads(state: &AppState) -> Vec<JoinHandle<()>> {
         return Vec::new();
     }
     let channels: BTreeSet<&str> = state
-        .hosts
+        .hosts()
         .iter()
         .map(|host| host.channel.as_str())
         .filter(|channel| gated_hosts(state, channel).is_some())

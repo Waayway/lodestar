@@ -37,14 +37,14 @@ impl RepoConfig {
                 self.name
             );
         }
-        if let HostsSource::Flake { attr } = &self.hosts {
-            if !is_valid_hosts_attr(attr) {
-                anyhow::bail!(
-                    "repo {:?}: hosts.attr {:?} must be dotted [A-Za-z0-9_-]+",
-                    self.name,
-                    attr
-                );
-            }
+        if let HostsSource::Flake { attr } = &self.hosts
+            && !is_valid_hosts_attr(attr)
+        {
+            anyhow::bail!(
+                "repo {:?}: hosts.attr {:?} must be dotted [A-Za-z0-9_-]+",
+                self.name,
+                attr
+            );
         }
         Ok(())
     }
@@ -55,9 +55,9 @@ fn is_valid_hosts_attr(attr: &str) -> bool {
     !attr.is_empty()
         && attr.split('.').all(|part| {
             !part.is_empty()
-                && part
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+                && part.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
+                })
         })
 }
 

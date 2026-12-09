@@ -6,8 +6,8 @@ use lodestar_proto::PromoteChannels;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AccessConfig, BuildsConfig, HostsSource, MetricsConfig, OnlineSource, ProxyConfig,
-    RepoConfig, UpdatesConfig,
+    AccessConfig, BuildsConfig, HostsSource, MetricsConfig, OnlineSource, ProxyConfig, RepoConfig,
+    UpdatesConfig,
 };
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -81,25 +81,28 @@ impl ServerConfig {
     fn parse(text: &str) -> anyhow::Result<Self> {
         let repos = RepoConfig::read_all(text)?;
         let mut value: serde_json::Value = serde_json::from_str(text)?;
-        if let Some(object) = value.as_object_mut() {
-            if object.remove("repos").is_some() {
-                let first = &repos[0];
-                object.insert("repo_url".into(), serde_json::Value::String(first.url.clone()));
-                object.insert(
-                    "push_url".into(),
-                    serde_json::Value::String(first.push_url.clone().unwrap_or_default()),
-                );
-                object.insert(
-                    "deploy_key_file".into(),
-                    serde_json::to_value(&first.deploy_key_file)?,
-                );
-                object.insert("promote".into(), serde_json::to_value(&first.promote)?);
-                let hosts_file = match &first.hosts {
-                    HostsSource::File { path } => path.clone(),
-                    HostsSource::Flake { .. } => PathBuf::new(),
-                };
-                object.insert("hosts_file".into(), serde_json::to_value(&hosts_file)?);
-            }
+        if let Some(object) = value.as_object_mut()
+            && object.remove("repos").is_some()
+        {
+            let first = &repos[0];
+            object.insert(
+                "repo_url".into(),
+                serde_json::Value::String(first.url.clone()),
+            );
+            object.insert(
+                "push_url".into(),
+                serde_json::Value::String(first.push_url.clone().unwrap_or_default()),
+            );
+            object.insert(
+                "deploy_key_file".into(),
+                serde_json::to_value(&first.deploy_key_file)?,
+            );
+            object.insert("promote".into(), serde_json::to_value(&first.promote)?);
+            let hosts_file = match &first.hosts {
+                HostsSource::File { path } => path.clone(),
+                HostsSource::Flake { .. } => PathBuf::new(),
+            };
+            object.insert("hosts_file".into(), serde_json::to_value(&hosts_file)?);
         }
         Ok(serde_json::from_value(value)?)
     }

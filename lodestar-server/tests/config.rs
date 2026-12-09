@@ -362,14 +362,13 @@ fn updates_repo_rules() {
     let software = r#""software":{"x":{"input":"nixpkgs","upstream":{"github":"a/b"}}}"#;
 
     // Names a repo that is not configured.
-    let error =
-        RepoConfig::read_all(&two_repos(&format!(r#"{{"repo":"missing",{software}}}"#)))
-            .unwrap_err();
+    let error = RepoConfig::read_all(&two_repos(&format!(r#"{{"repo":"missing",{software}}}"#)))
+        .unwrap_err();
     assert!(error.to_string().contains("missing"), "{error}");
 
     // Names a configured repo that has no push_url.
-    let error = RepoConfig::read_all(&two_repos(&format!(r#"{{"repo":"beta",{software}}}"#)))
-        .unwrap_err();
+    let error =
+        RepoConfig::read_all(&two_repos(&format!(r#"{{"repo":"beta",{software}}}"#))).unwrap_err();
     assert!(error.to_string().contains("push_url"), "{error}");
 
     // Required: several repos, software tracked, no updates.repo given.

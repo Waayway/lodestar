@@ -48,7 +48,9 @@ pub fn is_valid_repo_name(name: &str) -> bool {
         return false;
     };
     first.is_ascii_lowercase()
-        && chars.all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-')
+        && chars.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+        })
 }
 
 /// The old four-field shape, read as given (matches `ServerConfig`'s own fields exactly).
@@ -72,9 +74,7 @@ impl RepoConfig {
         let repos = Self::resolve(&value)?;
         check_repos(&repos)?;
         let updates: UpdatesConfig = match value.get("updates") {
-            Some(updates) => {
-                serde_json::from_value(updates.clone()).context("parsing updates")?
-            }
+            Some(updates) => serde_json::from_value(updates.clone()).context("parsing updates")?,
             None => UpdatesConfig::default(),
         };
         check_updates_repo(&updates, &repos)?;
@@ -83,7 +83,10 @@ impl RepoConfig {
 
     fn resolve(value: &serde_json::Value) -> anyhow::Result<Vec<RepoConfig>> {
         let object = value.as_object().context("config must be a JSON object")?;
-        match (object.contains_key("repo_url"), object.contains_key("repos")) {
+        match (
+            object.contains_key("repo_url"),
+            object.contains_key("repos"),
+        ) {
             (true, true) => anyhow::bail!(
                 "config must set either \"repo_url\" (one repo) or \"repos\" (several repos), not both"
             ),
@@ -92,10 +95,13 @@ impl RepoConfig {
                     serde_json::from_value(value.clone()).context("parsing the old repo fields")?;
                 Ok(vec![RepoConfig::from_old_shape(old)])
             }
-            (false, true) => serde_json::from_value(object["repos"].clone())
-                .context("parsing \"repos\""),
+            (false, true) => {
+                serde_json::from_value(object["repos"].clone()).context("parsing \"repos\"")
+            }
             (false, false) => {
-                anyhow::bail!("config must set \"repo_url\" (one repo) or \"repos\" (several repos)")
+                anyhow::bail!(
+                    "config must set \"repo_url\" (one repo) or \"repos\" (several repos)"
+                )
             }
         }
     }

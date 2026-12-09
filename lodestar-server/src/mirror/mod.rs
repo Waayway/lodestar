@@ -9,6 +9,7 @@
 
 mod git_command;
 mod git_mirror;
+mod git_settings;
 mod promote_error;
 mod push_error;
 

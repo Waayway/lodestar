@@ -68,7 +68,9 @@ fn default_nix_bin() -> PathBuf {
 }
 
 impl ServerConfig {
-    pub fn load(path: &Path) -> anyhow::Result<Self> {
+    /// The parsed config, plus the full repo list it read (`repos`, or the old shape as one
+    /// repo named `default`, 3.1): `main.rs` reads a repo's `fetch_token_file` from it (3.2).
+    pub fn load(path: &Path) -> anyhow::Result<(Self, Vec<RepoConfig>)> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("reading config {}", path.display()))?;
         Self::parse(&text).with_context(|| format!("parsing config {}", path.display()))
@@ -78,7 +80,7 @@ impl ServerConfig {
     /// then builds the `ServerConfig` the rest of the server reads today: with the new shape
     /// the legacy fields come from the first repo, so `main.rs` and `mirror/git_mirror.rs` do
     /// not need to change before they read the repo list directly (design 3.1, PR 5).
-    fn parse(text: &str) -> anyhow::Result<Self> {
+    fn parse(text: &str) -> anyhow::Result<(Self, Vec<RepoConfig>)> {
         let repos = RepoConfig::read_all(text)?;
         let mut value: serde_json::Value = serde_json::from_str(text)?;
         if let Some(object) = value.as_object_mut()
@@ -104,7 +106,8 @@ impl ServerConfig {
             };
             object.insert("hosts_file".into(), serde_json::to_value(&hosts_file)?);
         }
-        Ok(serde_json::from_value(value)?)
+        let config = serde_json::from_value(value)?;
+        Ok((config, repos))
     }
 }
 

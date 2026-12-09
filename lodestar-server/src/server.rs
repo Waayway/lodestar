@@ -2,6 +2,7 @@
 //! mirror, poller, the dashboard listener and, when configured, the router entrance.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -108,12 +109,42 @@ pub async fn start(
     online: Arc<dyn OnlineProvider>,
     demo: bool,
 ) -> anyhow::Result<ServerHandle> {
+    start_mirror(config, hosts, links, online, demo, None).await
+}
+
+/// Like `start`, but the mirror also gets a token-file credential helper for its git calls
+/// (design 3.2). `main.rs` is the only caller: it reads `fetch_token_file` from the first
+/// repo (`RepoConfig::read_all`, as PR 3 does for the other fields), since `ServerConfig`
+/// itself does not carry it (its struct literal is pinned by PR 1's tests).
+pub async fn start_with_fetch_token_file(
+    config: ServerConfig,
+    hosts: Vec<ManagedHost>,
+    links: Vec<Link>,
+    online: Arc<dyn OnlineProvider>,
+    demo: bool,
+    fetch_token_file: Option<PathBuf>,
+) -> anyhow::Result<ServerHandle> {
+    start_mirror(config, hosts, links, online, demo, fetch_token_file).await
+}
+
+async fn start_mirror(
+    config: ServerConfig,
+    hosts: Vec<ManagedHost>,
+    links: Vec<Link>,
+    online: Arc<dyn OnlineProvider>,
+    demo: bool,
+    fetch_token_file: Option<PathBuf>,
+) -> anyhow::Result<ServerHandle> {
     config.check_listen()?;
     config.check_proxy()?;
     config.check_updates()?;
     config.builds.check()?;
     let connection = db::connect(&config.state_dir).await?;
-    let mirror = Arc::new(Mirror::open_or_init(&config).await?);
+    let mut mirror = Mirror::open_or_init(&config).await?;
+    if let Some(path) = fetch_token_file {
+        mirror = mirror.with_fetch_token_file(path);
+    }
+    let mirror = Arc::new(mirror);
     let listen = config.listen;
     let proxy = config.proxy.clone();
     let metrics = config.metrics.clone();

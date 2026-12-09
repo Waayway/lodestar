@@ -10,9 +10,13 @@ use crate::config::ServerConfig;
 
 pub struct Mirror {
     pub(super) path: PathBuf,
-    repo_url: String,
+    pub(super) repo_url: String,
     push_url: String,
     pub(super) deploy_key: Option<PathBuf>,
+    /// A read-only token file for `repo_url` (design 3.2); `None` until `with_fetch_token_file`.
+    pub(super) fetch_token_file: Option<PathBuf>,
+    /// Overrides the binary the credential helper execs; `None` means `current_exe`.
+    pub(super) server_binary: Option<PathBuf>,
     /// The promote pair; `None` disables promote.
     promote: Option<PromoteChannels>,
     /// Serialises ref writers (fetch, promote): concurrent `git fetch`es on one bare repo
@@ -30,6 +34,8 @@ impl Mirror {
             repo_url: config.repo_url.clone(),
             push_url: config.push_url.clone(),
             deploy_key: config.deploy_key_file.clone(),
+            fetch_token_file: None,
+            server_binary: None,
             promote: config.promote.clone(),
             write_lock: tokio::sync::Mutex::new(()),
         };

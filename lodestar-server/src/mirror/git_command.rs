@@ -89,6 +89,7 @@ impl Mirror {
                 ),
             );
         }
+        command.args(self.git_credential_args());
         command
     }
 }

@@ -97,7 +97,10 @@ fn git_credential_answers_get_only() {
     for operation in ["store", "erase", "unknown"] {
         let mut out = Vec::new();
         git_credential::answer(operation, &file, &mut out).unwrap();
-        assert!(out.is_empty(), "{operation} must print nothing, got {out:?}");
+        assert!(
+            out.is_empty(),
+            "{operation} must print nothing, got {out:?}"
+        );
     }
 
     let mut out = Vec::new();
@@ -125,9 +128,7 @@ struct BackendState {
 /// Starts a tiny HTTP server that requires Basic auth (`x-access-token` / `expected_token`)
 /// and, once authorized, proxies to `git http-backend` as CGI.
 async fn serve_http_backend(project_root: PathBuf, expected_token: String) -> SocketAddr {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let state = Arc::new(BackendState {
         project_root,
@@ -204,10 +205,7 @@ async fn backend_handler(
         .await
         .expect("write request body to http-backend");
     drop(stdin);
-    let output = child
-        .wait_with_output()
-        .await
-        .expect("http-backend output");
+    let output = child.wait_with_output().await.expect("http-backend output");
     parse_cgi_response(&output.stdout)
 }
 
@@ -228,7 +226,9 @@ fn parse_cgi_response(raw: &[u8]) -> Response {
         let Some(position) = line.iter().position(|&byte| byte == b':') else {
             continue;
         };
-        let name = String::from_utf8_lossy(&line[..position]).trim().to_string();
+        let name = String::from_utf8_lossy(&line[..position])
+            .trim()
+            .to_string();
         let value = String::from_utf8_lossy(&line[position + 1..])
             .trim()
             .to_string();
@@ -245,7 +245,10 @@ fn parse_cgi_response(raw: &[u8]) -> Response {
             builder = builder.header(name, value);
         }
     }
-    builder.status(status).body(Body::from(body.to_vec())).unwrap()
+    builder
+        .status(status)
+        .body(Body::from(body.to_vec()))
+        .unwrap()
 }
 
 #[tokio::test]

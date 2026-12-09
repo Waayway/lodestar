@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod demo;
 pub mod embed;
+pub mod git_credential;
 pub mod mirror;
 pub mod poller;
 mod process;

@@ -26,10 +26,11 @@ nix run github:Waayway/lodestar#lodestar-demo   # dashboard against simulated ho
 
 - **lodestar-agent** runs as root on every enrolled host. It listens on the
   host's Tailscale address (port 7461) and only accepts requests from the
-  server's host. An apply fetches the repository into the user's checkout
-  (default `~/.flake`), fast-forwards it to the requested commit, runs
-  `nix build` **as that user**, then switches **as root** (systemd-run on
-  NixOS, a detached process on darwin, so the switch can restart the agent).
+  server's host that carry the server's token for this host. An apply fetches
+  the repository into the user's checkout (default `~/.flake`), fast-forwards
+  it to the requested commit, runs `nix build` **as that user**, then switches
+  **as root** (systemd-run on NixOS, a detached process on darwin, so the
+  switch can restart the agent).
 - **lodestar-server** runs on one NixOS host: the dashboard and REST/WebSocket
   API, a read-only git mirror (channel heads, "N behind", commit subjects), a
   SQLite database of applies and audit events, and a poller that asks every
@@ -85,6 +86,9 @@ nix run github:Waayway/lodestar#lodestar-demo   # dashboard against simulated ho
             channel = "unstable";
             managerHost = "manager";               # Tailscale name of the server's host
             repoUrl = "https://github.com/alice/infra";
+            # Secret file (root, 0400, not in the store) with this host's agent
+            # token, e.g. from sops-nix; see docs/operations.md "Agent tokens".
+            tokenFile = "/run/secrets/lodestar-agent-token";
           };
         }
         ./hosts/desktop.nix
@@ -103,12 +107,22 @@ nix run github:Waayway/lodestar#lodestar-demo   # dashboard against simulated ho
             channel = "stable";
             managerHost = "manager";
             repoUrl = "https://github.com/alice/infra";
+            tokenFile = "/run/secrets/lodestar-agent-token";
           };
           services.lodestar-server = {
             enable = true;
             # NixOS only; with nix-darwin hosts too:
             #   hostsFrom { inherit (self) nixosConfigurations darwinConfigurations; }
-            hosts = lodestar.lib.hostsFrom { inherit (self) nixosConfigurations; };
+            # `tailnet`: your MagicDNS domain; each host is bound to `<hostName>.<tailnet>`
+            # (or its agent's `tailscale.nodeId` / `tailscale.dnsName`), never to the
+            # HostName a device reports.
+            hosts = lodestar.lib.hostsFrom {
+              inherit (self) nixosConfigurations;
+              tailnet = "example.ts.net";
+            };
+            # The server's copy of every host's token (owner lodestar-server, 0400).
+            agentTokenFiles = nixpkgs.lib.genAttrs [ "desktop" "manager" ]
+              (name: "/run/secrets/lodestar-agent-${name}");
             repoUrl = "https://github.com/alice/infra";
             pushUrl = "git@github.com:alice/infra.git";
             listenAddress = "100.64.0.1";          # this host's Tailscale IP
@@ -130,7 +144,7 @@ Exports:
 |---|---|
 | `nixosModules.agent`, `nixosModules.server`, `nixosModules.cache`, `nixosModules.default` (all) | NixOS modules (`cache` is the build cache host, off by default) |
 | `darwinModules.agent`, `darwinModules.default` | nix-darwin module (agent only) |
-| `lib.hostsFrom { nixosConfigurations ? {}, darwinConfigurations ? {} }` | `services.lodestar-server.hosts` from every configuration that enables the agent, keyed by `hostName` |
+| `lib.hostsFrom { nixosConfigurations ? {}, darwinConfigurations ? {}, tailnet ? null }` | `services.lodestar-server.hosts` from every configuration that enables the agent, keyed by `hostName`, with `nodeId` from the agent's `tailscale.nodeId` and `dnsName` from its `tailscale.dnsName`, else `<hostName>.<tailnet>` |
 | `packages.<system>.{lodestar, lodestar-agent, lodestar-server, lodestar-web, default}` | `default` is the CLI |
 | `apps.<system>.{lodestar, lodestar-demo, default}` | |
 
@@ -146,8 +160,11 @@ no `specialArgs`.
 | `enable` | `false` | |
 | `user` | (required) | owns the checkout; git and `nix build` run as this user |
 | `hostName` | `networking.hostName` | the name the server knows this host by |
+| `tailscale.nodeId` | `null` | this host's stable Tailscale node ID, for `hostsFrom` (the server talks to the agent only on that node) |
+| `tailscale.dnsName` | `null` = `<hostName>.<tailnet>` in `hostsFrom` | this host's full MagicDNS name, when it differs |
 | `channel` | `"main"` | branch this host follows |
 | `managerHost` | (required) | Tailscale name of the server's host; the only accepted source |
+| `tokenFile` | (required) | secret file (outside the store, root, 0400/0600) with the token(s) the server must send, one per line; read per request (see `docs/operations.md` "Agent tokens") |
 | `repoUrl` | (required) | git URL of the flake repository (`origin`) |
 | `flakePath` | `~user/.flake` (`/Users/<user>/.flake` on darwin) | the checkout |
 | `flakeAttr` | `nixosConfigurations.<hostName>.config.system.build.toplevel` / `darwinConfigurations.<hostName>.system` | what is built and switched to |
@@ -174,14 +191,16 @@ nix-darwin only:
 | Option | Default | |
 |---|---|---|
 | `enable` | `false` | |
-| `hosts` | `{}` | `attrsOf { channel; os; system; user; }`, usually `lodestar.lib.hostsFrom { ... }` |
+| `hosts` | `{}` | `attrsOf { channel; os; system; user; nodeId; dnsName; }`, usually `lodestar.lib.hostsFrom { ... }`; every host needs `nodeId` (stable Tailscale node ID) or `dnsName` (full MagicDNS name), see "Host identity" in `docs/operations.md` |
 | `repoUrl` | (required) | mirrored read-only |
 | `pushUrl` | `null` | where promote pushes; required unless `promote = null` |
 | `deployKeyFile` | `null` | SSH key with write access to `pushUrl`, readable by `lodestar-server` (outside the store, e.g. opnix or sops-nix) |
 | `listenAddress` | (required) | this host's Tailscale IP; anything else is refused |
 | `listenPort` | `8080` | opened on `tailscale0` |
+| `allowedHostnames` | `[ networking.hostName ]` | names the dashboard answers to besides `listenAddress` (add the MagicDNS FQDN, and the name agents use as `managerHost`); any other `Host` is refused |
 | `allowedUsers` | `[]` | Tailscale logins allowed in |
 | `allowedTags` | `[]` | Tailscale device tags allowed in |
+| `agentTokenFiles` | `{}` | per host name, the secret file (outside the store, owner `lodestar-server`, 0400/0600) with that agent's token; required for every `hosts` entry |
 | `agentPort` | the agent's `port`, else `7461` | one port for all agents: keep `services.lodestar-agent.port` the same everywhere |
 | `promote` | `{ from = "unstable"; to = "stable"; }` | `null` disables promote |
 | `updates.software.<name>.input` | (required) | flake input that provides `<name>` (`[A-Za-z0-9_-]+`); `<name>` is `[a-z0-9_-]+` and matches the agents' `versions` keys |
@@ -278,20 +297,47 @@ login in `allowedUsers`.
 
 ## Security model
 
-- **Agent source check**: an agent only answers requests from the addresses
-  `managerHost` resolves to (plus its own Tailscale addresses when it is the
-  server's host).
+- **Agent authentication**: every agent request (status, apply, log,
+  activations) must carry `Authorization: Bearer <token>` with the host's
+  token, checked in constant time against `tokenFile`; the agent refuses to
+  start without a usable token file and answers 401 without the token (503
+  when the file breaks while running). The source check stays as defence in
+  depth: an agent only answers requests from the addresses `managerHost`
+  resolves to (plus its own Tailscale addresses when it is the server's
+  host), so a process on the server's host that cannot read the token cannot
+  apply. The server never follows a redirect from an agent, so the token is
+  only sent to the agent's own address. See `docs/operations.md` "Agent tokens".
 - **Dashboard access**: every request's peer is looked up with
   `tailscale whois`; it must be an `allowedUsers` login or carry an
   `allowedTags` tag. The server only listens on its Tailscale address, so whois
   can always vouch for the peer.
+- **DNS rebinding**: on the tailnet listener the `Host` must be the listen address
+  or a name in `allowedHostnames` (matched exactly, never resolved); anything else
+  is refused before whois, so another site's page cannot reach the dashboard by
+  pointing its own DNS name at the server.
 - **CSRF**: state-changing requests need the header `X-Lodestar: 1` (a
   cross-site page cannot set it without a CORS preflight, which the server
   never allows), and browsers must report `Sec-Fetch-Site: same-origin`. The
-  dashboard and CLI send the header.
+  dashboard and CLI send the header. A browser's `Origin`, when sent on a
+  state-changing request or the WebSocket, must be the dashboard's own (`http://` +
+  `Host` on the tailnet, the public URL on the router entrance); a single, exact
+  value, else 403. Requests without one (the CLI, curl) pass.
+- **Framing and sniffing**: every dashboard response sends `X-Frame-Options: DENY`,
+  `Content-Security-Policy: frame-ancestors 'none'` and
+  `X-Content-Type-Options: nosniff`.
 - **Least privilege**: git and `nix build` run as the checkout's user; only
   the switch runs as root. The server runs as its own system user. Commit
   hashes and channel names are validated before they reach git.
+- **Channel flakes are untrusted**: the server evaluates and builds a channel's
+  flake only with its committed `flake.lock` (`--no-update-lock-file`), under
+  restricted evaluation that reaches remote sources only, after checking that
+  the lock names no local source, without building anything while evaluating;
+  the updater's bump may move its own input only. Every `nix` the server runs
+  is confined with Landlock to the store, its configuration and the worktree,
+  so it cannot read (or copy to the store) the server's secrets. The network is
+  not contained: a flake can still reach internal HTTPS hosts while it is
+  evaluated, and its fixed-output derivations reach whatever the building host
+  reaches (see `docs/operations.md`, "What the server evaluates").
 - The agent never applies a commit that is not on its channel, never
   discards local changes, and never moves a checkout that has commits the
   channel lacks: it skips and says why.

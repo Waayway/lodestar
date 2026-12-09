@@ -136,6 +136,7 @@ async fn start_mirror(
     fetch_token_file: Option<PathBuf>,
 ) -> anyhow::Result<ServerHandle> {
     config.check_listen()?;
+    config.check_allowed_hosts()?;
     config.check_proxy()?;
     config.check_updates()?;
     config.builds.check()?;

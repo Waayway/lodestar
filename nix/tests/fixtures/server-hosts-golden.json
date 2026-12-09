@@ -1,1 +1,1 @@
-[{"channel":"unstable","location":null,"name":"desktop","os":"linux","role":null,"system":"x86_64-linux","user":"alice"},{"channel":"stable","location":null,"name":"laptop","os":"darwin","role":null,"system":"aarch64-darwin","user":"alice"}]
+[{"channel":"unstable","dns_name":null,"location":null,"name":"desktop","node_id":null,"os":"linux","role":null,"system":"x86_64-linux","user":"alice"},{"channel":"stable","dns_name":null,"location":null,"name":"laptop","node_id":null,"os":"darwin","role":null,"system":"aarch64-darwin","user":"alice"}]

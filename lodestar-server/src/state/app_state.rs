@@ -10,6 +10,7 @@ use crate::auth::AuthState;
 use crate::builds::{BuildBackoff, BuildGate, Builder, PrebuildQueue, RemoteBuilder};
 use crate::config::{Link, ManagedHost, ServerConfig};
 use crate::mirror::Mirror;
+use crate::nix_sandbox::NixSandbox;
 use crate::repos::Repos;
 use crate::tailscale::OnlineProvider;
 use crate::updates::nix_runner::{NixCommand, NixRunner};
@@ -70,6 +71,9 @@ pub struct AppState {
     pub(crate) resend_refused: Arc<Mutex<HashSet<(String, String)>>>,
     /// `(host, apply_id)` pairs with a live log follower.
     pub(crate) followers: Arc<Mutex<HashSet<(String, String)>>>,
+    /// `(host, apply_id)` pairs of running applies whose log reached `MAX_LOG_BYTES`: not
+    /// followed again until the apply ends.
+    pub(crate) capped_logs: Arc<Mutex<HashSet<(String, String)>>>,
     /// Serialises dashboard actions (apply, promote) from mirror fetch to recorded result, so
     /// the last press always records the newest channel head.
     pub(crate) actions: Arc<tokio::sync::Mutex<()>>,
@@ -90,6 +94,7 @@ impl AppState {
         let (sender, _) = broadcast::channel(BROADCAST_CAPACITY);
         let nix = Arc::new(NixCommand {
             bin: config.nix_bin.clone(),
+            sandbox: NixSandbox::new(config.state_dir.join("nix-sandbox")),
         });
         let builder = Arc::new(RemoteBuilder::from_config(&config));
         let builds = Arc::new(BuildGate::new(config.state_dir.join("builds")));
@@ -99,7 +104,10 @@ impl AppState {
             mirror,
             repos,
             online,
-            client: AgentClient::new()?,
+            client: AgentClient::new(
+                config.agent_token_files.clone(),
+                hosts.iter().map(|host| host.name.as_str()),
+            )?,
             hosts,
             links: Arc::default(),
             checks: Arc::default(),
@@ -121,6 +129,7 @@ impl AppState {
             resend_builds: Arc::default(),
             resend_refused: Arc::default(),
             followers: Arc::default(),
+            capped_logs: Arc::default(),
             actions: Arc::default(),
             demo: false,
             auth: None,

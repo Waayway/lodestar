@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
@@ -24,6 +25,11 @@ pub struct ServerConfig {
     pub deploy_key_file: Option<PathBuf>,
     pub state_dir: PathBuf,
     pub access: AccessConfig,
+    /// Host names (and extra addresses) the tailnet listener answers to besides its listen
+    /// address, e.g. the MagicDNS short name and FQDN; any other `Host` is refused (DNS
+    /// rebinding). Absent means the listen address only (and `localhost` on loopback).
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
     pub online: OnlineSource,
     #[serde(default = "default_mirror_fetch_secs")]
     pub mirror_fetch_secs: u64,
@@ -48,6 +54,11 @@ pub struct ServerConfig {
     pub metrics: Option<MetricsConfig>,
     #[serde(default = "default_nix_bin")]
     pub nix_bin: PathBuf,
+    /// Per managed host (by name), the secret file with the token the server sends to its
+    /// agent (`Authorization: Bearer`). Every host needs one: the server refuses to start
+    /// otherwise.
+    #[serde(default)]
+    pub agent_token_files: BTreeMap<String, PathBuf>,
 }
 
 fn default_mirror_fetch_secs() -> u64 {

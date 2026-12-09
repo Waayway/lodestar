@@ -1,5 +1,6 @@
 pub mod access;
 pub mod agent_client;
+mod agent_endpoint;
 pub mod api;
 pub mod auth;
 pub mod builds;
@@ -8,8 +9,10 @@ pub mod config;
 pub mod db;
 pub mod demo;
 pub mod embed;
+pub mod flake_lock;
 pub mod git_credential;
 pub mod mirror;
+pub mod nix_sandbox;
 pub mod poller;
 mod process;
 pub mod repos;

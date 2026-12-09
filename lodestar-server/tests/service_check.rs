@@ -223,6 +223,8 @@ async fn state_with(links: Vec<Link>) -> (AppState, tempfile::TempDir) {
         user: "u".into(),
         channel: "stable".into(),
         os: "nixos".into(),
+        node_id: None,
+        dns_name: None,
         role: None,
         location: None,
     };

@@ -20,7 +20,7 @@ pub use builds_config::BuildsConfig;
 pub use hosts_source::HostsSource;
 pub use link::{Link, LinkCheck, load_links};
 pub use listen_check::is_tailscale_ip;
-pub use managed_host::{ManagedHost, load_hosts};
+pub use managed_host::{ManagedHost, check_tailscale_identities, load_hosts, normalize_dns_name};
 pub use oidc_config::OidcConfig;
 pub use online_source::OnlineSource;
 pub use proxy_config::ProxyConfig;

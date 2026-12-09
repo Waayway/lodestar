@@ -87,6 +87,8 @@ fn host(name: &str, channel: &str) -> ManagedHost {
         user: "u".into(),
         channel: channel.into(),
         os: "nixos".into(),
+        node_id: None,
+        dns_name: None,
         role: None,
         location: None,
     }
@@ -992,6 +994,8 @@ fn darwin(name: &str, channel: &str) -> ManagedHost {
     ManagedHost {
         system: "aarch64-darwin".into(),
         os: "darwin".into(),
+        node_id: None,
+        dns_name: None,
         ..host(name, channel)
     }
 }
@@ -1761,6 +1765,7 @@ async fn env_promote_disabled(
         deploy_key_file: None,
         state_dir: dir.path().join("state"),
         access: AccessConfig::Disabled,
+        allowed_hosts: Vec::new(),
         online: OnlineSource::Static {
             addresses: addresses.clone(),
         },

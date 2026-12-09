@@ -4,6 +4,7 @@ import { BehindCount } from "@/components/fleet/BehindCount";
 import {
   ActivationLine,
   HostActions,
+  HostStatus,
   hostStripe,
   LastApplyInfo,
   MachineIdentity,
@@ -15,7 +16,11 @@ import { useUpdates } from "@/connection/hooks";
 import { cn } from "@/lib/cn";
 import type { ChannelRole } from "@/lib/format";
 
-/** One machine as a card (below 900 px): the table row's information stacked, actions last. */
+/**
+ * One machine as a card (below 900 px): the row's status on top, then everything the dense
+ * table leaves out — the running commit and checkout, how far behind it is, the tracked
+ * software, when it last applied and when it last switched — and the actions last.
+ */
 export function HostCard({
   host: h,
   now,
@@ -35,9 +40,12 @@ export function HostCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <MachineIdentity host={h} channelRole={channelRole} />
-        <OnlineState host={h} now={now} className="whitespace-normal" />
+        <HostStatus host={h} now={now} />
       </div>
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5">
+        <Field label="Online">
+          <OnlineState host={h} now={now} className="whitespace-normal" />
+        </Field>
         <Field label="Running">
           <RunningInfo host={h} />
         </Field>
@@ -66,7 +74,7 @@ export function HostCard({
 function Field({ label, children }: { label: string; children: ComponentChildren }) {
   return (
     <>
-      <dt className="text-muted font-display tracking-label pt-0.5 text-[11px] font-medium uppercase">{label}</dt>
+      <dt className="text-faint font-sans tracking-label pt-0.5 text-[10.5px] font-bold uppercase">{label}</dt>
       <dd className="m-0 min-w-0">{children}</dd>
     </>
   );

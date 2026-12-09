@@ -15,6 +15,9 @@ use serde::de::DeserializeOwned;
 pub use crate::agent_endpoint::AgentEndpoint;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// The most bytes of an agent answer the server reads (a log chunk is at most 1 MiB of text,
+/// which JSON escaping can grow).
+pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// Calls agents with their host's token (`Authorization: Bearer`, read from the host's token
 /// file on every call, so a rotation needs no restart). Never follows a redirect, so the token
@@ -48,6 +51,7 @@ impl AgentClient {
         }
         let http = reqwest::Client::builder()
             .timeout(TIMEOUT)
+            // An agent (or whatever answers at its address) must not send the server elsewhere.
             .redirect(Policy::none())
             // No proxy from the environment (HTTP_PROXY, ALL_PROXY, ...): the token goes
             // to the agent only.
@@ -91,10 +95,16 @@ impl AgentClient {
             .await
             .with_context(|| format!("GET {url}"))?
             .error_for_status()?;
-        response
-            .json()
+        // Redirects are not followed, and not an answer either.
+        anyhow::ensure!(
+            response.status().is_success(),
+            "GET {url}: agent answered {}",
+            response.status()
+        );
+        let body = read_capped(response)
             .await
-            .with_context(|| format!("decoding {url}"))
+            .with_context(|| format!("reading {url}"))?;
+        serde_json::from_slice(&body).with_context(|| format!("decoding {url}"))
     }
 
     pub async fn status(&self, agent: &AgentEndpoint) -> anyhow::Result<AgentStatus> {
@@ -144,4 +154,24 @@ impl AgentClient {
         self.get_json(agent, "/activations", &[("since", &since)])
             .await
     }
+}
+
+/// The body of `response`, refusing more than `MAX_RESPONSE_BYTES` (whether announced in
+/// `Content-Length` or streamed without one).
+async fn read_capped(mut response: reqwest::Response) -> anyhow::Result<Vec<u8>> {
+    if let Some(length) = response.content_length() {
+        anyhow::ensure!(
+            length <= MAX_RESPONSE_BYTES as u64,
+            "answer too large ({length} bytes, at most {MAX_RESPONSE_BYTES})"
+        );
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        anyhow::ensure!(
+            body.len() + chunk.len() <= MAX_RESPONSE_BYTES,
+            "answer too large (over {MAX_RESPONSE_BYTES} bytes)"
+        );
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }

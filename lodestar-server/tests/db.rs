@@ -249,3 +249,59 @@ async fn migration_runs_on_existing_database() {
     db::connect(dir.path()).await.unwrap();
     db::connect(dir.path()).await.unwrap();
 }
+
+/// `tests/fixtures/pinned.db` was written once by the current migration set with one apply,
+/// its audit row, a status, an activation cursor and a session (apply id
+/// `11111111-1111-1111-1111-111111111111`, host `alice-host`). Opening it must not lose or
+/// change any of that, and must not fail (a later migration added to an unrelated table must
+/// still open this file).
+#[tokio::test]
+async fn an_existing_database_opens_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pinned.db");
+    std::fs::copy(fixture, dir.path().join("lodestar.db")).unwrap();
+    let connection = db::connect(dir.path()).await.unwrap();
+
+    let apply_id = "11111111-1111-1111-1111-111111111111";
+    let desired = db::desired(&connection, "alice-host")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(desired.apply_id, apply_id);
+    assert_eq!(desired.commit, C1);
+    assert_eq!(desired.requested_by, "alice");
+    assert_eq!(desired.requested_at, 1_700_000_000);
+    assert_eq!(desired.state, "ok");
+
+    let audit = db::recent_audit(&connection, 100).await.unwrap();
+    assert_eq!(audit.len(), 1, "{audit:?}");
+    assert_eq!(audit[0].host.as_deref(), Some("alice-host"));
+    assert_eq!(audit[0].kind, "apply_requested");
+    assert_eq!(audit[0].actor, "alice");
+    assert_eq!(
+        audit[0].details,
+        json!({"apply_id": apply_id, "commit": C1, "channel": "unstable"})
+    );
+
+    let (status, ok_at) = db::load_status(&connection, "alice-host")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.host, "alice-host");
+    assert_eq!(status.running, C1);
+    assert_eq!(status.checkout.branch.as_deref(), Some("unstable"));
+    assert_eq!(ok_at, Some(1_700_000_050));
+    assert_eq!(
+        db::activations_next(&connection, "alice-host")
+            .await
+            .unwrap(),
+        3
+    );
+
+    let session = db::find_session(&connection, "fixture-session", 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.user, "bob");
+    assert_eq!(session.expires_at, 9_999_999_999);
+}

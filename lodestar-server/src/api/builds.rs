@@ -45,7 +45,7 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
         }
     }
     let channels: BTreeSet<&str> = state
-        .hosts
+        .hosts()
         .iter()
         .map(|host| host.channel.as_str())
         .collect();
@@ -127,7 +127,7 @@ pub(super) async fn retry_build(
     }
     if !hosts.is_empty() {
         let names: BTreeSet<&str> = state
-            .hosts
+            .hosts()
             .iter()
             .map(|host| host.channel.as_str())
             .collect();

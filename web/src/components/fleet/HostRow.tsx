@@ -1,13 +1,13 @@
 import type { HostView } from "@/bindings/HostView";
-import { BehindCount } from "@/components/fleet/BehindCount";
-import { HostActions, hostStripe, LastApplyInfo, MachineIdentity, RunningInfo } from "@/components/fleet/HostParts";
-import { OnlineState } from "@/components/fleet/OnlineState";
-import { VersionsCell } from "@/components/fleet/VersionsCell";
+import { HostActions, HostStatus, hostStripe, LastApplyInfo, MachineIdentity } from "@/components/fleet/HostParts";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { useUpdates } from "@/connection/hooks";
 import type { ChannelRole } from "@/lib/format";
 
-/** One machine in the table (900 px and up): seven columns, sub-lines wrap. */
+/**
+ * One machine in the table (900 px and up): four columns and the actions. The row carries the
+ * one fact that matters now; the running commit, the checkout and the tracked software are on
+ * the card layout and in the status tooltip.
+ */
 export function HostRow({
   host: h,
   now,
@@ -19,25 +19,15 @@ export function HostRow({
   channelRole: ChannelRole;
 }) {
   const stripe = hostStripe(h);
-  const software = useUpdates()?.software ?? [];
   return (
     <TableRow data-tone={stripe.tone} data-host={h.name}>
       <TableCell className={stripe.className}>
         <MachineIdentity host={h} channelRole={channelRole} />
       </TableCell>
-      <TableCell>
-        <OnlineState host={h} now={now} className="whitespace-normal" />
-      </TableCell>
-      <TableCell>
-        <RunningInfo host={h} />
-      </TableCell>
-      <TableCell className="whitespace-nowrap">
-        <BehindCount behind={h.behind} />
-      </TableCell>
-      <TableCell>
-        <VersionsCell versions={h.versions} software={software} />
-      </TableCell>
       <TableCell className="max-w-[260px]">
+        <HostStatus host={h} now={now} />
+      </TableCell>
+      <TableCell>
         <LastApplyInfo host={h} now={now} />
       </TableCell>
       <TableCell>

@@ -146,10 +146,43 @@ Anything that can read a token file can act as the server towards that agent:
 Traffic is plain HTTP inside the tailnet. Tailscale (WireGuard) provides
 confidentiality between hosts; the token is not a replacement for it.
 
+### Host identity
+
+The server talks to a host's agent only on the tailnet node bound to it in `hosts`:
+`nodeId` (the stable node ID, `tailscale status --self --json | jq -r .Self.ID` on the
+host) and/or `dnsName` (its full MagicDNS name, e.g. `laptop.example.ts.net`). With both,
+both must match. The HostName a device reports is never used: any device can call itself
+`laptop`.
+
+- `lodestar.lib.hostsFrom { ...; tailnet = "example.ts.net"; }` sets `dnsName` to
+  `<hostName>.<tailnet>` for every host without `tailscale.nodeId` or `tailscale.dnsName`; set `services.lodestar-agent.tailscale.dnsName` on a host whose
+  machine name in the tailnet differs (e.g. `laptop-1`), and
+  `services.lodestar-agent.tailscale.nodeId` to pin the node itself. `hostsFrom` cannot
+  know node IDs: they exist only once a node has joined.
+- Host names that differ only in case are refused at start.
+- A host without either fails the server module's assertion (and a hand-written
+  `hosts.json` without them makes the server refuse to start), unless
+  `testing.staticAddresses` is set. Two hosts with the same identity are refused too.
+- A host whose identity matches no node, more than one node, a node whose DNS name
+  disagrees with `nodeId`, or a node another host also matches, is shown **off** and never
+  contacted; the server logs `lodestar-server: tailscale: <host>: <why>` (once per change).
+- A MagicDNS name belongs to whichever node holds it: renaming machines in the admin
+  console moves it. `nodeId` does not move; prefer it for hosts that matter.
+
+Upgrading from a version without identities: add `tailnet` to the `hostsFrom` call (or
+`nodeId`/`dnsName` to each hand-written host) before switching the server, or the switch
+fails evaluation.
+
 ## Applying
 
 Dashboard: `http://<server>:8080` (only the allowed Tailscale users and tags
-get in).
+get in). Use the server's Tailscale IP or a name in `allowedHostnames` (default: the
+server's `networking.hostName`, its MagicDNS short name); add the MagicDNS FQDN
+(`manager.<tailnet>.ts.net`) and whatever name the agents' `managerHost` / `serverUrl`
+uses, or the CLI on those hosts is refused too. Any other `Host` gets a plain 403
+`forbidden` and logs `lodestar-server: refused a request for host ...`: this stops a page
+on another site from reaching the dashboard by pointing its own DNS name at the server
+(DNS rebinding). Names are matched exactly, never resolved.
 
 ```sh
 lodestar status                          # host, os, channel, online, running, behind, last apply
@@ -176,6 +209,18 @@ own host and restarted it).
 
 State-changing API calls need the header `X-Lodestar: 1` (CSRF guard), e.g.
 `curl -X POST -H 'X-Lodestar: 1' http://manager:8080/api/hosts/desktop/apply`.
+A browser's `Origin`, when sent (on POSTs and the WebSocket), must be the dashboard's own
+(`http://` + the `Host` it was loaded from); a request without one (curl, the CLI) is
+allowed. Every response carries `X-Frame-Options: DENY`,
+`Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`:
+the dashboard cannot be framed by another page.
+
+The server does not follow redirects from an agent and reads at most 8 MiB of any agent
+answer. The agent answers a log in chunks of at most 1 MiB; the server keeps (streams and
+stores) at most 16 MiB of an apply's log; only when bytes beyond that exist does it end the
+log with `[lodestar: log truncated]` and stop following it until the apply ends. A log chunk
+whose text does not fit the bytes it claims, or for another offset, is refused, and at most
+64 log reads run back to back. The agent's own log file is complete.
 
 ## Service links
 
@@ -244,7 +289,8 @@ are unchanged. On the router entrance:
 
 Routes: the dashboard itself, `/api/me` (who you are and whether you can act),
 `/api/public/services`, the read routes (`/api/snapshot`, apply logs, `/api/audit`, the
-WebSocket `/api/ws`, which also needs the public URL as its `Origin`), the act routes,
+WebSocket `/api/ws`, which also needs the public URL as its `Origin`; so does every
+state-changing request that sends an `Origin`), the act routes,
 and `/auth/login`, `/auth/callback`, `/auth/logout`. Refusals are JSON `{"error": …}`:
 401 `log in first` (anonymous on a read or act route), 403 `only admins can do this`, 403
 `only over Tailscale`.
@@ -261,6 +307,8 @@ and `/auth/login`, `/auth/callback`, `/auth/logout`. Refusals are JSON `{"error"
   entrance, remove any `X-Homelab-Via` the client sent. The server trusts the header from
   trusted peers only, and only as a single header with the exact value `tailnet`; no
   header, or several, counts as unmarked.
+- Pass the browser's `Origin` through unchanged. The server does not check `Host` on this
+  listener (only trusted proxies reach it): the router must route by the public host.
 - The router terminates TLS; the server sets `__Host-` cookies (`Secure`), so the public
   URL must be `https://` (the server refuses to start with an `http://` one).
 
@@ -603,8 +651,9 @@ dashboard's audit log, with `SUDO_USER` for manual switches.
 
 ## Troubleshooting
 
-- **Host "off"**: Tailscale says the device is offline, or its name does not
-  match the agent's `hostName`.
+- **Host "off"**: Tailscale says the device is offline, or no single tailnet node has
+  the host's `nodeId` / `dnsName` (see "Host identity"; `journalctl -u lodestar-server`
+  names the reason).
 - **"agent unreachable"**: the device is online but nothing answers on 7461:
   is `lodestar-agent` running, and does the Tailscale policy allow the server
   to reach `tcp:7461` on it?
@@ -618,6 +667,8 @@ dashboard's audit log, with `SUDO_USER` for manual switches.
 - **Server does not start: "no agent token file"** or **"agent token for <host>"**:
   a host in `hosts` has no `agentTokenFiles` entry, or its file is unusable (the
   server checks every token file before it serves).
+- **Plain 403 `forbidden` for a name that resolves to the server**: the name is not in
+  `allowedHostnames` (see "Applying").
 - **Dashboard says you don't have access**: your Tailscale login is not in
   `allowedUsers` and your device has none of `allowedTags`. A tagged device
   loses its user identity in Tailscale, so tag servers, not your laptop.

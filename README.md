@@ -113,7 +113,13 @@ nix run github:Waayway/lodestar#lodestar-demo   # dashboard against simulated ho
             enable = true;
             # NixOS only; with nix-darwin hosts too:
             #   hostsFrom { inherit (self) nixosConfigurations darwinConfigurations; }
-            hosts = lodestar.lib.hostsFrom { inherit (self) nixosConfigurations; };
+            # `tailnet`: your MagicDNS domain; each host is bound to `<hostName>.<tailnet>`
+            # (or its agent's `tailscale.nodeId` / `tailscale.dnsName`), never to the
+            # HostName a device reports.
+            hosts = lodestar.lib.hostsFrom {
+              inherit (self) nixosConfigurations;
+              tailnet = "example.ts.net";
+            };
             # The server's copy of every host's token (owner lodestar-server, 0400).
             agentTokenFiles = nixpkgs.lib.genAttrs [ "desktop" "manager" ]
               (name: "/run/secrets/lodestar-agent-${name}");
@@ -138,7 +144,7 @@ Exports:
 |---|---|
 | `nixosModules.agent`, `nixosModules.server`, `nixosModules.cache`, `nixosModules.default` (all) | NixOS modules (`cache` is the build cache host, off by default) |
 | `darwinModules.agent`, `darwinModules.default` | nix-darwin module (agent only) |
-| `lib.hostsFrom { nixosConfigurations ? {}, darwinConfigurations ? {} }` | `services.lodestar-server.hosts` from every configuration that enables the agent, keyed by `hostName` |
+| `lib.hostsFrom { nixosConfigurations ? {}, darwinConfigurations ? {}, tailnet ? null }` | `services.lodestar-server.hosts` from every configuration that enables the agent, keyed by `hostName`, with `nodeId` from the agent's `tailscale.nodeId` and `dnsName` from its `tailscale.dnsName`, else `<hostName>.<tailnet>` |
 | `packages.<system>.{lodestar, lodestar-agent, lodestar-server, lodestar-web, default}` | `default` is the CLI |
 | `apps.<system>.{lodestar, lodestar-demo, default}` | |
 
@@ -154,6 +160,8 @@ no `specialArgs`.
 | `enable` | `false` | |
 | `user` | (required) | owns the checkout; git and `nix build` run as this user |
 | `hostName` | `networking.hostName` | the name the server knows this host by |
+| `tailscale.nodeId` | `null` | this host's stable Tailscale node ID, for `hostsFrom` (the server talks to the agent only on that node) |
+| `tailscale.dnsName` | `null` = `<hostName>.<tailnet>` in `hostsFrom` | this host's full MagicDNS name, when it differs |
 | `channel` | `"main"` | branch this host follows |
 | `managerHost` | (required) | Tailscale name of the server's host; the only accepted source |
 | `tokenFile` | (required) | secret file (outside the store, root, 0400/0600) with the token(s) the server must send, one per line; read per request (see `docs/operations.md` "Agent tokens") |
@@ -183,12 +191,13 @@ nix-darwin only:
 | Option | Default | |
 |---|---|---|
 | `enable` | `false` | |
-| `hosts` | `{}` | `attrsOf { channel; os; system; user; }`, usually `lodestar.lib.hostsFrom { ... }` |
+| `hosts` | `{}` | `attrsOf { channel; os; system; user; nodeId; dnsName; }`, usually `lodestar.lib.hostsFrom { ... }`; every host needs `nodeId` (stable Tailscale node ID) or `dnsName` (full MagicDNS name), see "Host identity" in `docs/operations.md` |
 | `repoUrl` | (required) | mirrored read-only |
 | `pushUrl` | `null` | where promote pushes; required unless `promote = null` |
 | `deployKeyFile` | `null` | SSH key with write access to `pushUrl`, readable by `lodestar-server` (outside the store, e.g. opnix or sops-nix) |
 | `listenAddress` | (required) | this host's Tailscale IP; anything else is refused |
 | `listenPort` | `8080` | opened on `tailscale0` |
+| `allowedHostnames` | `[ networking.hostName ]` | names the dashboard answers to besides `listenAddress` (add the MagicDNS FQDN, and the name agents use as `managerHost`); any other `Host` is refused |
 | `allowedUsers` | `[]` | Tailscale logins allowed in |
 | `allowedTags` | `[]` | Tailscale device tags allowed in |
 | `agentTokenFiles` | `{}` | per host name, the secret file (outside the store, owner `lodestar-server`, 0400/0600) with that agent's token; required for every `hosts` entry |
@@ -302,10 +311,20 @@ login in `allowedUsers`.
   `tailscale whois`; it must be an `allowedUsers` login or carry an
   `allowedTags` tag. The server only listens on its Tailscale address, so whois
   can always vouch for the peer.
+- **DNS rebinding**: on the tailnet listener the `Host` must be the listen address
+  or a name in `allowedHostnames` (matched exactly, never resolved); anything else
+  is refused before whois, so another site's page cannot reach the dashboard by
+  pointing its own DNS name at the server.
 - **CSRF**: state-changing requests need the header `X-Lodestar: 1` (a
   cross-site page cannot set it without a CORS preflight, which the server
   never allows), and browsers must report `Sec-Fetch-Site: same-origin`. The
-  dashboard and CLI send the header.
+  dashboard and CLI send the header. A browser's `Origin`, when sent on a
+  state-changing request or the WebSocket, must be the dashboard's own (`http://` +
+  `Host` on the tailnet, the public URL on the router entrance); a single, exact
+  value, else 403. Requests without one (the CLI, curl) pass.
+- **Framing and sniffing**: every dashboard response sends `X-Frame-Options: DENY`,
+  `Content-Security-Policy: frame-ancestors 'none'` and
+  `X-Content-Type-Options: nosniff`.
 - **Least privilege**: git and `nix build` run as the checkout's user; only
   the switch runs as root. The server runs as its own system user. Commit
   hashes and channel names are validated before they reach git.

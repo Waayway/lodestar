@@ -11,7 +11,7 @@ use crate::builds::channel_build;
 /// One view per channel used by a managed host, sorted by name.
 pub async fn channels(state: &AppState) -> Vec<ChannelView> {
     let names: BTreeSet<&str> = state
-        .hosts
+        .hosts()
         .iter()
         .map(|host| host.channel.as_str())
         .collect();
@@ -36,7 +36,7 @@ pub async fn snapshot(state: &AppState, viewer: String) -> Snapshot {
     let peers = state.online.peers().await;
     let hosts = join_all(
         state
-            .hosts
+            .hosts()
             .iter()
             .map(|host| host_view_with(state, host, &peers)),
     )

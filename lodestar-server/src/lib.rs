@@ -12,6 +12,7 @@ pub mod embed;
 pub mod mirror;
 pub mod poller;
 mod process;
+pub mod repos;
 pub mod resend;
 pub mod server;
 pub mod state;

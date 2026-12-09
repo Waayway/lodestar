@@ -19,7 +19,7 @@ export function AuditList({ events, now }: { events: AuditEvent[] | null; now: n
           return (
             <li
               key={e.id}
-              className="border-line-soft grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-2.5 border-b border-dotted py-2.5 last:border-b-0"
+              className="border-line-soft grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-2.5 border-b py-2.5 last:border-b-0"
             >
               <span className={cn("bg-chip grid size-7 place-items-center rounded-sm", toneText.accent)}>
                 <Icon aria-hidden="true" className="size-4" />

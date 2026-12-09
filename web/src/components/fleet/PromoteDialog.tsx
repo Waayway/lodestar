@@ -18,39 +18,17 @@ import { useActions, useActPermission } from "@/connection/hooks";
 import { Promote } from "@/icons";
 import { shortRev } from "@/lib/format";
 
-/** Between the two channel cards: what can be promoted, and the button that asks first. */
-export function PromoteCard({
-  candidate,
-  pair,
-  channels,
-}: {
-  /** The commit on `pair.from` that `pair.to` can fast-forward to. */
-  candidate: string;
-  pair: PromoteChannels;
-  channels: ChannelView[];
-}) {
-  return (
-    <div className="border-accent-line bg-panel text-accent flex min-w-[170px] flex-col items-center justify-center gap-2 rounded-md border p-3 text-center">
-      <Promote aria-hidden="true" className="size-[22px]" />
-      <strong className="text-fg">Ready to promote</strong>
-      <small className="text-muted text-xs">
-        <span className="font-mono">{pair.from}</span> → <span className="font-mono">{pair.to}</span>
-      </small>
-      <PromoteDialog candidate={candidate} pair={pair} channels={channels} />
-    </div>
-  );
-}
-
 /**
- * "Promote from → to": fast-forwards `to` to the candidate after a confirmation. The commit
- * is fixed when the dialog opens, so a commit landing on `from` meanwhile can't change what
- * the confirmation promotes.
+ * "Promote from → to": the button in the channel strip, and the confirmation that
+ * fast-forwards `to` to the candidate. The commit is fixed when the dialog opens, so a commit
+ * landing on `from` meanwhile can't change what the confirmation promotes.
  */
 export function PromoteDialog({
   candidate,
   pair,
   channels,
 }: {
+  /** The commit on `pair.from` that `pair.to` can fast-forward to. */
   candidate: string;
   pair: PromoteChannels;
   channels: ChannelView[];
@@ -89,6 +67,7 @@ export function PromoteDialog({
         {(gate) => (
           <DialogTrigger asChild>
             <Button size="sm" disabled={gate.disabled} title={gate.title}>
+              <Promote aria-hidden="true" />
               Promote {shortRev(candidate)}
             </Button>
           </DialogTrigger>

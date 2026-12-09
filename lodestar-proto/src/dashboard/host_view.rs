@@ -14,12 +14,26 @@ pub enum OnlineState {
     On,
 }
 
+/// What a machine is for: a server that is always on, or someone's workstation.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HostRole {
+    Server,
+    Workstation,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub struct HostView {
     pub name: String,
     pub os: String,
+    /// What the machine is for; unset when the host does not say.
+    pub role: Option<HostRole>,
+    /// Where the machine stands ("home", "hetzner", ...): free-form, so a new site needs no
+    /// change here. Unset when the host does not say.
+    pub location: Option<String>,
     pub channel: String,
     pub online: OnlineState,
     #[ts(type = "number | null")]

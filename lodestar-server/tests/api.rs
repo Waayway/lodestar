@@ -88,6 +88,10 @@ fn host(name: &str, channel: &str) -> ManagedHost {
         user: "u".into(),
         channel: channel.into(),
         os: "nixos".into(),
+        node_id: None,
+        dns_name: None,
+        role: None,
+        location: None,
     }
 }
 
@@ -165,6 +169,7 @@ async fn env_build(
         deploy_key_file: None,
         state_dir: dir.path().join("state"),
         access,
+        allowed_hosts: Vec::new(),
         online: OnlineSource::Static {
             addresses: addresses.clone(),
         },
@@ -994,6 +999,8 @@ fn darwin(name: &str, channel: &str) -> ManagedHost {
     ManagedHost {
         system: "aarch64-darwin".into(),
         os: "darwin".into(),
+        node_id: None,
+        dns_name: None,
         ..host(name, channel)
     }
 }
@@ -1660,4 +1667,242 @@ async fn a_failed_channel_build_is_visible_and_retry_rebuilds_it() {
     // H1 is realised again with it: the channel advances and publishes H1's path too.
     assert_eq!(builder.calls().len(), 2);
     assert_eq!(builder.calls()[1].1, names(&["H1", "H2"]));
+}
+
+fn sorted_keys(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    keys
+}
+
+#[tokio::test]
+async fn snapshot_key_sets_are_pinned() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin::new(dir.path());
+    origin.commit("main one", "main");
+    let fake = Shared::default();
+    let agent = fake_agent(fake.clone()).await;
+    let builder = Arc::new(FakeBuilder::default());
+    let environment = gated_env(dir, &origin, agent, vec![host("H1", "main")], builder, true).await;
+    let http = dashboard_client();
+    let response = http
+        .post(format!("{}/api/hosts/H1/apply", environment.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+
+    let snapshot: Value = http
+        .get(format!("{}/api/snapshot", environment.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        sorted_keys(&snapshot),
+        vec![
+            "channels",
+            "demo",
+            "hosts",
+            "promote",
+            "promote_candidate",
+            "services",
+            "viewer",
+        ]
+    );
+    assert_eq!(
+        sorted_keys(&snapshot["hosts"][0]),
+        vec![
+            "behind",
+            "channel",
+            "checkout",
+            "desired_apply_id",
+            "last_activation",
+            "last_apply",
+            "last_seen",
+            "location",
+            "name",
+            "online",
+            "os",
+            "role",
+            "running",
+            "running_dirty",
+            "versions",
+        ]
+    );
+    let channel = &snapshot["channels"][0];
+    assert_eq!(
+        sorted_keys(channel),
+        vec!["build", "head", "head_subject", "name"]
+    );
+    assert_eq!(
+        sorted_keys(&channel["build"]),
+        vec!["commit", "failed_hosts", "finished_at", "state"]
+    );
+}
+
+/// A small variant of `env_build` with promote disabled, since every other helper hardcodes
+/// the default pair.
+async fn env_promote_disabled(
+    dir: tempfile::TempDir,
+    repository_url: &str,
+    agent: SocketAddr,
+    hosts: Vec<ManagedHost>,
+) -> Env {
+    let addresses: HashMap<String, String> = hosts
+        .iter()
+        .map(|managed_host| (managed_host.name.to_lowercase(), agent.to_string()))
+        .collect();
+    let config = ServerConfig {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        agent_port: 7461,
+        hosts_file: dir.path().join("hosts.json"),
+        links_file: None,
+        repo_url: repository_url.into(),
+        push_url: repository_url.into(),
+        deploy_key_file: None,
+        state_dir: dir.path().join("state"),
+        access: AccessConfig::Disabled,
+        allowed_hosts: Vec::new(),
+        online: OnlineSource::Static {
+            addresses: addresses.clone(),
+        },
+        mirror_fetch_secs: 300,
+        poll_secs: 60,
+        tailscale_bin: PathBuf::from("tailscale"),
+        promote: None,
+        proxy: None,
+        updates: Default::default(),
+        builds: Default::default(),
+        metrics: None,
+        nix_bin: "nix".into(),
+    };
+    let connection = db::connect(&config.state_dir).await.unwrap();
+    let mirror = Arc::new(Mirror::open_or_init(&config).await.unwrap());
+    let online = Arc::new(StaticOnline::new(&addresses).unwrap());
+    let state = AppState::new(Arc::new(config), connection, mirror, online, hosts).unwrap();
+    let app = lodestar_server::api::app(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap()
+    });
+    Env {
+        state,
+        base: format!("http://{addr}"),
+        _dir: dir,
+    }
+}
+
+#[tokio::test]
+async fn promote_off_hides_the_pair_and_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin::new(dir.path());
+    origin.commit("one", "main");
+    let agent = fake_agent(Shared::default()).await;
+    let environment = env_promote_disabled(dir, origin.bare.to_str().unwrap(), agent, vec![]).await;
+    let http = dashboard_client();
+
+    let snapshot: Value = http
+        .get(format!("{}/api/snapshot", environment.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snapshot["promote"], Value::Null);
+    assert_eq!(snapshot["promote_candidate"], Value::Null);
+
+    let response = http
+        .post(format!("{}/api/promote", environment.base))
+        .json(&json!({"commit": "0".repeat(40)}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body, json!({"error": "promote is disabled on this server"}));
+}
+
+#[tokio::test]
+async fn audit_details_are_pinned() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin::new(dir.path());
+    let first = origin.commit("one", "stable");
+    origin.push("unstable");
+    let second = origin.commit("two", "unstable");
+    let fake = Shared::default();
+    let agent = fake_agent(fake.clone()).await;
+    let environment = env(
+        dir,
+        origin.bare.to_str().unwrap(),
+        agent,
+        vec![host("H1", "unstable")],
+    )
+    .await;
+    let http = dashboard_client();
+
+    let response = http
+        .post(format!("{}/api/hosts/H1/apply", environment.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let body: Value = response.json().await.unwrap();
+    let apply_id = body["apply_id"].as_str().unwrap().to_string();
+    let audit = db::recent_audit(&environment.state.db, 100).await.unwrap();
+    let requested = audit_kinds(&audit, "apply_requested");
+    assert_eq!(requested.len(), 1, "{audit:?}");
+    assert_eq!(
+        requested[0].details,
+        json!({"apply_id": apply_id, "commit": second, "channel": "unstable"})
+    );
+
+    let response = http
+        .post(format!("{}/api/promote", environment.base))
+        .json(&json!({"commit": second}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let audit = db::recent_audit(&environment.state.db, 100).await.unwrap();
+    let promoted = audit_kinds(&audit, "promote");
+    assert_eq!(promoted.len(), 1, "{audit:?}");
+    assert_eq!(
+        promoted[0].details,
+        json!({"commit": second, "previous": first, "channel": "stable"})
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin::new(dir.path());
+    let head = origin.commit("main one", "main");
+    let agent = fake_agent(Shared::default()).await;
+    let builder = Arc::new(FakeBuilder::failing(&["H1"]));
+    let environment = gated_env(dir, &origin, agent, vec![host("H1", "main")], builder, true).await;
+    let response = http
+        .post(format!("{}/api/hosts/H1/apply", environment.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let audit = db::recent_audit(&environment.state.db, 100).await.unwrap();
+    let refused = audit_kinds(&audit, "apply-refused");
+    assert_eq!(refused.len(), 1, "{audit:?}");
+    assert_eq!(
+        refused[0].details,
+        json!({"commit": head, "channel": "main", "failed_hosts": ["H1"]})
+    );
 }

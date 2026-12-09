@@ -15,6 +15,9 @@ pub struct UpdatesConfig {
     pub upstream_interval_secs: u64,
     /// Software name -> flake input and upstream; empty turns the updater off.
     pub software: BTreeMap<String, SoftwareConfig>,
+    /// Which configured repo the updater pushes to (3.1); required with several repos while
+    /// `software` is not empty, optional with one.
+    pub repo: Option<String>,
 }
 
 impl Default for UpdatesConfig {
@@ -24,6 +27,7 @@ impl Default for UpdatesConfig {
             interval_secs: 86400,
             upstream_interval_secs: 21600,
             software: BTreeMap::new(),
+            repo: None,
         }
     }
 }

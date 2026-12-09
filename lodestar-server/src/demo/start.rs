@@ -111,6 +111,10 @@ pub async fn start(listen: SocketAddr, speed: f64) -> anyhow::Result<DemoHandle>
             user: DEMO_USER.into(),
             channel: demo_host.channel.into(),
             os: os.into(),
+            node_id: None,
+            dns_name: None,
+            role: demo_host.role.clone(),
+            location: demo_host.location.map(Into::into),
         });
     }
     drop(closed);
@@ -133,6 +137,7 @@ pub async fn start(listen: SocketAddr, speed: f64) -> anyhow::Result<DemoHandle>
         deploy_key_file: None,
         state_dir: temporary_dir.path().join("state"),
         access: AccessConfig::Disabled,
+        allowed_hosts: Vec::new(),
         // Agent addresses with their ports; reachability itself comes from `DemoOnline`.
         online: OnlineSource::Static { addresses },
         mirror_fetch_secs: scaled_secs(MIRROR_FETCH_SECS, speed),

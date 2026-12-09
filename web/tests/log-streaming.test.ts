@@ -75,6 +75,8 @@ describe("watchLog", () => {
     data: {
       name,
       os: "nixos",
+      role: null,
+      location: null,
       channel: "unstable",
       online: "on",
       last_seen: null,

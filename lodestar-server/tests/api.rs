@@ -1783,6 +1783,10 @@ async fn env_promote_disabled(
         builds: Default::default(),
         metrics: None,
         nix_bin: "nix".into(),
+        agent_token_files: agent_token_files(
+            dir.path(),
+            hosts.iter().map(|managed_host| managed_host.name.as_str()),
+        ),
     };
     let connection = db::connect(&config.state_dir).await.unwrap();
     let mirror = Arc::new(Mirror::open_or_init(&config).await.unwrap());

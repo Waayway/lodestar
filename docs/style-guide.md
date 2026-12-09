@@ -266,12 +266,19 @@ Components take typed props (types from `bindings/`); data and actions come only
 - **PromoteDialog** `{ candidate, pair: PromoteChannels, channels }` (`PromoteDialog.tsx`):
   the strip's Promote button and the confirmation behind it, which pins the commit it showed
   when it opened.
-- **HostTable** `{ hosts, now, promote }`: every machine in sections by status (`groupHosts`):
-  "needs attention", "updating", "off", "ok", each section by channel then name, empty
-  sections left out. A section's heading is a slim uppercase label in the state's colour with
-  the count beside it (`hostGroupTone`). An empty state when there are no machines. Renders
+- **HostTable** `{ hosts, now, promote, mode: GroupMode }`: every machine in sections
+  (`groupHosts(hosts, mode)`), each section by channel then name, empty sections left out.
+  `"status"` sections are "needs attention", "updating", "off", "ok"; `"type"` sections are
+  "servers" and "workstations", a machine that does not say what it is reading as a server, as
+  its role chip does. A section's heading is a slim uppercase label in the section's own colour
+  with the count beside it (`hostGroupTone`); the type sections stay muted, since what a
+  machine is says nothing about its state. An empty state when there are no machines. Renders
   the table (from 900 px) and the card list (below 900 px) with the same sections in the same
   order; CSS shows the one that fits.
+- **GroupToggle** `{ mode, setMode }`: what the machines table groups by, as two words
+  ("Status" / "Type") in a pill like `ThemeToggle`, with `aria-pressed`; it sits in the
+  Machines section's heading row (`Section`'s `actions`) and the pick is kept in
+  `localStorage` (`lodestar.group`, `lib/groupMode.ts`), defaulting to "Status".
 - **UpdatesCard** `{ updates: UpdatesView, now }`: under the channel strip, only when software
   is tracked: each software's latest release, the last run per flake input and an outline
   "Check now" in an `ActGate`.
@@ -328,8 +335,9 @@ Components take typed props (types from `bindings/`); data and actions come only
 - **NavTabs** `{ route, downCount, fleet? = true }`: the Fleet, Builds and Services tabs under
   the header; Services carries a `bad` chip with the number of down services.
 - **PageShell** `{ route, loading, children }`: the frame the pages share.
-- **Section** `{ title, icon?, label?, children }`: small uppercase heading with a rule to the
-  right edge. **SectionHeading** for a heading inside a card.
+- **Section** `{ title, icon?, label?, actions?, children }`: small uppercase heading with a
+  rule to the right edge; `actions` is a control at the right end of the heading row, after the
+  rule (the Machines section's `GroupToggle`). **SectionHeading** for a heading inside a card.
 - **EmptyState** `{ title, children? }`: dashed box, muted text.
 - **ErrorState** `{ title, icon?, tone? = "bad", children? }`; `role="alert"`.
 

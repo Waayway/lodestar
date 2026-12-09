@@ -5,26 +5,29 @@ import { HostCard } from "@/components/fleet/HostCard";
 import { HostRow } from "@/components/fleet/HostRow";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { channelRole, type HostGroup, groupHosts } from "@/lib/format";
+import { channelRole, type GroupMode, type HostGroup, groupHosts } from "@/lib/format";
 import { hostGroupTone, toneText } from "@/lib/tones";
 
 /**
- * Every machine in sections by status — what needs attention first, then updating, off and
- * ok — and by channel then name inside a section (`groupHosts`). A four-column table from
- * 900 px, a list of cards below; neither scrolls sideways, CSS shows the one that fits. Both
- * layouts take the same sections in the same order.
+ * Every machine in sections, as `mode` cuts them up — by status (what needs attention first,
+ * then updating, off and ok) or by what the machine is — and by channel then name inside a
+ * section (`groupHosts`). A four-column table from 900 px, a list of cards below; neither
+ * scrolls sideways, CSS shows the one that fits. Both layouts take the same sections in the
+ * same order.
  */
 export function HostTable({
   hosts,
   now,
   promote,
+  mode,
 }: {
   hosts: HostView[];
   now: number;
   promote: PromoteChannels | null;
+  mode: GroupMode;
 }) {
   if (hosts.length === 0) return <EmptyState title="No machines yet." />;
-  const groups = groupHosts(hosts);
+  const groups = groupHosts(hosts, mode);
   return (
     <>
       <Table data-layout="table" boxClassName="hidden min-[900px]:block">
@@ -71,7 +74,7 @@ export function HostTable({
   );
 }
 
-/** A section's heading: its name in the state's colour, then how many machines are in it. */
+/** A section's heading: its name in its own tone, then how many machines are in it. */
 function GroupLabel({ group }: { group: HostGroup }) {
   return (
     <>

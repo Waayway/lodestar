@@ -124,14 +124,17 @@ export const hostStatusStyle: Record<HostTone, StateStyle & { icon: Icon }> = {
 };
 
 /**
- * A status section of the machines table (`groupHosts`): the colour of its heading. The
- * section's own words say which state it holds, so the tint only repeats what is written.
+ * A section of the machines table (`groupHosts`), in either grouping mode: the colour of its
+ * heading. The section's own words say which state it holds, so the tint only repeats what is
+ * written; what a machine is says nothing about its state, so those two headings stay quiet.
  */
 export const hostGroupTone: Record<HostGroupKey, Tone> = {
   attention: "bad",
   updating: "info",
   off: "neutral",
   ok: "ok",
+  server: "neutral",
+  workstation: "neutral",
 };
 
 /** A machine's role mark: the glyph alone; its tint comes from the machine's OS. */

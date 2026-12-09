@@ -192,6 +192,8 @@
                 user = "alice";
                 node_id = null;
                 dns_name = "manager.example.ts.net";
+                role = null;
+                location = null;
               }
             ]
         ) "hosts.json must carry the identity (got ${builtins.toJSON boundHosts})";

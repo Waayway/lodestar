@@ -6,8 +6,7 @@ import type { HostView } from "@/bindings/HostView";
 import { ActGate } from "@/components/fleet/ActGate";
 import { ChannelPill } from "@/components/fleet/ChannelPill";
 import { CommitHash } from "@/components/fleet/CommitHash";
-import { OsIcon } from "@/components/fleet/OsIcon";
-import { StatusBadge } from "@/components/fleet/StatusBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useActions } from "@/connection/hooks";
@@ -16,15 +15,20 @@ import { cn } from "@/lib/cn";
 import {
   activationText,
   applyBadge,
+  behindLabel,
   type ChannelRole,
   checkoutFlags,
+  hostStatus,
   hostTone,
+  locationLabel,
+  osBrand,
   osLabel,
+  roleLabel,
   shortRev,
   stripDirty,
 } from "@/lib/format";
 import { ago, durationLabel } from "@/lib/time";
-import { hostStyle, toneStripe } from "@/lib/tones";
+import { hostStatusStyle, hostStyle, locationStyle, roleStyle, toneStripe } from "@/lib/tones";
 
 /** The state stripe class for a machine (none when idle) and its `hostTone`. */
 export function hostStripe(h: HostView): { tone: ReturnType<typeof hostTone>; className: string | undefined } {
@@ -37,18 +41,111 @@ export function Sub({ className, children }: { className?: string; children: Com
   return <div className={cn("text-muted mt-[3px] text-xs", className)}>{children}</div>;
 }
 
-/** OS tile, the name (never broken), and under it the OS and the channel pill. */
+/**
+ * What the machine is, on a small chip: the role's glyph (a server unless the host says
+ * workstation) in the machine's OS colour, so one mark carries both. The OS is in its label,
+ * since the colour alone does not say it.
+ */
+function RoleChip({ host: h }: { host: HostView }) {
+  const Glyph = roleStyle[h.role ?? "server"];
+  const role = roleLabel(h.role);
+  const label = role === null ? osLabel(h.os) : `${osLabel(h.os)} ${role}`;
+  return (
+    <span
+      title={label}
+      className="bg-chip grid size-[22px] shrink-0 place-items-center rounded-md"
+    >
+      <Glyph
+        role="img"
+        aria-label={label}
+        className={cn("size-3.5", osBrand(h.os) === "nixos" ? "text-nix" : "text-muted")}
+      />
+    </span>
+  );
+}
+
+/** Where the machine stands: the house at home, the cloud at a named site. */
+export function LocationTag({ location }: { location: string | null }) {
+  const { text } = locationLabel(location);
+  const { icon: Glyph, className } = locationStyle(location);
+  return (
+    <span className={cn("inline-flex items-center gap-[3px] text-[10px]", className)}>
+      <Glyph aria-hidden="true" className="size-2.5 shrink-0" />
+      {text}
+    </span>
+  );
+}
+
+/** Role chip, the name (never broken) and its channel, and under them the location tag. */
 export function MachineIdentity({ host: h, channelRole }: { host: HostView; channelRole: ChannelRole }) {
   return (
-    <div className="flex items-center gap-3">
-      <OsIcon os={h.os} />
+    <div className="flex items-center gap-2">
+      <RoleChip host={h} />
       <div className="min-w-0">
-        <div className="font-semibold whitespace-nowrap">{h.name}</div>
-        <div className="text-muted mt-[3px] flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
-          <span>{osLabel(h.os)}</span>
-          <ChannelPill name={h.channel} role={channelRole} className="px-1.5 py-px text-[11px]" />
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <span className="font-bold whitespace-nowrap">{h.name}</span>
+          <ChannelPill name={h.channel} role={channelRole} className="px-1.5 py-px text-[10px]" />
+        </div>
+        <div className="mt-px">
+          <LocationTag location={h.location} />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The one line a machine's status is worth: the apply that is running, failed or was skipped,
+ * else an agent that does not answer, else off, else that it is applied — with "N behind"
+ * beside it when it runs an older commit and nothing is wrong. Its tooltip keeps the detail
+ * the row no longer shows: the full label, the agent's message, the last apply and the last
+ * activation.
+ */
+export function HostStatus({ host: h, now }: { host: HostView; now: number }) {
+  const status = hostStatus(h, now);
+  const { tone, icon: Icon, spin } = hostStatusStyle[status.tone];
+  const a = h.last_apply;
+  return (
+    <div data-slot="host-status" className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} className="inline-flex max-w-full min-w-0">
+            {/* Off is the quiet case: muted text, not a badge that draws the eye. */}
+            {/* `data-status`, not `data-state`: the tooltip trigger around it owns that one. */}
+            {status.tone === "off" ? (
+              <span
+                data-status={status.tone}
+                className="text-muted inline-flex min-w-0 items-center gap-1.5 whitespace-normal"
+              >
+                <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                <span className="min-w-0">{status.text}</span>
+              </span>
+            ) : (
+              <Badge tone={tone} data-status={status.tone} className="whitespace-normal">
+                <Icon aria-hidden="true" className={spin ? "animate-spin" : undefined} />
+                <span className="min-w-0">{status.text}</span>
+              </Badge>
+            )}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent className="flex max-w-sm flex-col gap-1">
+          <span>{applyBadge(a, h.checkout?.flake_path ?? null).text}</span>
+          {a?.message && a.state !== "ok" && <span className="font-mono">{a.message}</span>}
+          <span>Behind: {behindLabel(h.behind)}</span>
+          {a && (
+            <span className="font-mono">
+              {shortRev(a.commit)}
+              {a.started_at !== null && ` · ${ago(a.started_at, now)} · ${durationLabel(a.started_at, a.finished_at, now)}`}
+            </span>
+          )}
+          <span>
+            Last activation: <ActivationLine host={h} now={now} />
+          </span>
+        </TooltipContent>
+      </Tooltip>
+      {status.behind !== null && (
+        <span className="text-faint font-mono text-[10.5px] whitespace-nowrap">{status.behind}</span>
+      )}
     </div>
   );
 }
@@ -104,42 +201,20 @@ export function ActivationLine({ host: h, now }: { host: HostView; now: number }
 }
 
 /**
- * The last apply: its badge (whose tooltip adds the full label, the agent's message and the
- * last activation), when it started and how long it ran, and a queued note.
+ * When the last apply ran, in mono so the column reads like a ledger, and a note while one is
+ * queued for a machine that cannot take it yet. What the apply did is in `HostStatus`, whose
+ * tooltip also carries its commit and how long it ran.
  */
 export function LastApplyInfo({ host: h, now }: { host: HostView; now: number }) {
-  const flakePath = h.checkout?.flake_path ?? null;
   const a = h.last_apply;
   // The server re-sends a desired apply the agent never got once the host answers again.
   // While the host is on, a fresh press is simply in flight; that isn't worth a line.
   const queued = h.online !== "on" && h.desired_apply_id !== null && a?.apply_id !== h.desired_apply_id;
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span tabIndex={0} className="inline-flex max-w-full min-w-0">
-            <StatusBadge apply={a} flakePath={flakePath} wrap />
-          </span>
-        </TooltipTrigger>
-        <TooltipContent className="flex max-w-sm flex-col gap-1">
-          <span>{applyBadge(a, flakePath).text}</span>
-          {a?.message && a.state !== "ok" && <span className="font-mono">{a.message}</span>}
-          <span>
-            Last activation: <ActivationLine host={h} now={now} />
-          </span>
-        </TooltipContent>
-      </Tooltip>
-      {a && (
-        <Sub>
-          <span className="font-mono">{shortRev(a.commit)}</span>
-          {a.started_at !== null && (
-            <>
-              {" "}
-              · {ago(a.started_at, now)} · {durationLabel(a.started_at, a.finished_at, now)}
-            </>
-          )}
-        </Sub>
-      )}
+      <span className="text-faint font-mono text-[11px] whitespace-nowrap">
+        {a === null ? "never" : a.started_at === null ? "unknown" : ago(a.started_at, now)}
+      </span>
       {queued && (
         <Sub className="text-info flex items-center gap-1">
           <Queued aria-hidden="true" className="size-3.5 shrink-0" />

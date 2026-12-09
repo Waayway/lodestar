@@ -26,17 +26,163 @@ Nothing on a host changes without an apply.
 ## Enrolling a host
 
 1. In the host's configuration: `services.lodestar-agent.enable = true;` plus
-   `user`, `managerHost`, `repoUrl` and `channel` (see `README.md`).
+   `user`, `managerHost`, `repoUrl`, `channel` and `tokenFile`, and on the
+   server `agentTokenFiles.<host>` with the same token (see "Agent tokens").
 2. Make `flakePath` (default `~/.flake` of `user`) a clean clone of the
    repository, on the channel branch, tracking `origin`.
 3. Switch the host once by hand. If the server's `hosts` come from
    `lodestar.lib.hostsFrom`, switch the server too. The host shows up in the
    dashboard once the server can reach port 7461 over Tailscale.
 
+## Agent tokens
+
+Every agent request (status, apply, apply log, activations) must carry
+`Authorization: Bearer <token>`, where the token is the one for that host. The
+source check (`managerHost`) still applies too: a request needs both. So a
+process on the server's host, which connects from an allowed address, still
+cannot apply unless it can read the token.
+
+- **One token per host.** Generate it with `openssl rand -hex 32`. A token
+  must be 32 bytes encoded as 64 lowercase hex digits or 43 unpadded
+  base64url characters. Only the format is checked: the agent and server
+  cannot tell random bytes from predictable ones, so always generate the
+  token with a CSPRNG such as `openssl rand -hex 32`, never by hand.
+- **Agent side**: `services.lodestar-agent.tokenFile`. This is a file owned by
+  root with mode 0400 or 0600, outside the Nix store. The agent config holds
+  only the path.
+- **Server side**: `services.lodestar-server.agentTokenFiles.<host>`, the same
+  token in a file owned by `lodestar-server` with mode 0400 or 0600. Every key
+  of `hosts` needs an entry.
+- **Files only.** Tokens never go in the Nix store, on a command line, in
+  environment variables, in git or in logs. Error messages name the file and
+  the reason, never the token.
+- **Fails closed.** Without a usable token file, a module assertion fails. If
+  the file is still missing at runtime, the daemon refuses to start, and the
+  server refuses to start while a host has no entry or any token file is
+  unusable.
+- **Weak or exposed files** are refused: a file that group or others can read,
+  a symlink, anything but a regular file, a file in a directory that group or
+  others may write (unless the directory is sticky), an empty file, or a
+  token not in the format above. Each file is opened once and checked on that
+  descriptor before it is read, so it cannot be swapped in between.
+- **When a file breaks while running**: an agent answers 503 to everything
+  (it never falls back to the source check alone), and the server skips that
+  host ("agent unreachable", with the reason in its log).
+- **No redirects, no proxies.** The server never follows a redirect from an
+  agent and ignores proxy settings from the environment (`HTTP_PROXY`,
+  `ALL_PROXY`, ...), so the token only goes to the agent's own address.
+
+Provisioning with sops-nix (agenix and opnix work the same way: owner, mode,
+path):
+
+```nix
+# every host with an agent
+sops.secrets.lodestar-agent-token = { mode = "0400"; };   # owner root
+services.lodestar-agent.tokenFile = config.sops.secrets.lodestar-agent-token.path;
+
+# the server's host: one secret per managed host, readable by the server
+sops.secrets = lib.mapAttrs' (name: _: lib.nameValuePair "lodestar-agent-${name}" {
+  owner = "lodestar-server";
+  mode = "0400";
+}) config.services.lodestar-server.hosts;
+services.lodestar-server.agentTokenFiles = lib.mapAttrs
+  (name: _: config.sops.secrets."lodestar-agent-${name}".path)
+  config.services.lodestar-server.hosts;
+```
+
+On the server's own host the agent runs as root and can read the server's
+`lodestar-server`-owned copy, so its `tokenFile` may point at
+`agentTokenFiles.<this host>` instead of a second file. On a Mac without a
+secrets module, place the file once by hand:
+`sudo sh -c 'umask 077; cat > /var/lib/lodestar-agent/token'`.
+Paste the token, then press Ctrl-D. Set `tokenFile` to that path.
+
+### Rotation
+
+Both sides read their file on every request, so a rotation needs no restart:
+
+1. Append the new token as a second line of the agent's `tokenFile`. The
+   agent accepts every token in the file.
+2. Replace the server's `agentTokenFiles.<host>` with the new token. The
+   server's file holds exactly one token.
+3. Once the host shows "on" again, remove the old line from the agent's file.
+
+To revoke a leaked token, replace both files. The old token stops working on
+the next request.
+
+### Migrating from IP-only agents
+
+An upgraded agent without `tokenFile`, and an upgraded server without
+`agentTokenFiles` for every host, fail evaluation. There is no IP-only mode to
+fall back to.
+
+1. Provision a token per host on both sides (above).
+2. Deploy the server and its agent first, then the other hosts. Until a host
+   switches to the new agent it ignores the header. Once it switches, it
+   demands the token, and the server already sends it.
+
+An old server against a new agent gets 401s ("agent unreachable") until the
+server is upgraded.
+
+### Demo and tests
+
+`lodestar-server demo` generates a fresh random token per simulated host in its
+throwaway directory (mode 0600). Its simulated agents demand the token like
+real ones. The Rust tests write fixed tokens to temporary files (mode 0600).
+The NixOS VM test writes fixed TEST ONLY tokens with tmpfiles, so in that test
+they are in the store.
+
+### What the token does not cover
+
+Anything that can read a token file can act as the server towards that agent:
+
+- root on any host;
+- the `lodestar-server` user on the server's host, including any process that
+  runs as that user. Server-side Nix evaluation of the fleet's flake (the build
+  gate and the updater) currently runs as `lodestar-server`, so until that
+  evaluation is isolated from the server's secrets, code in the evaluated flake
+  is in the same risk set as these token files.
+
+Traffic is plain HTTP inside the tailnet. Tailscale (WireGuard) provides
+confidentiality between hosts; the token is not a replacement for it.
+
+### Host identity
+
+The server talks to a host's agent only on the tailnet node bound to it in `hosts`:
+`nodeId` (the stable node ID, `tailscale status --self --json | jq -r .Self.ID` on the
+host) and/or `dnsName` (its full MagicDNS name, e.g. `laptop.example.ts.net`). With both,
+both must match. The HostName a device reports is never used: any device can call itself
+`laptop`.
+
+- `lodestar.lib.hostsFrom { ...; tailnet = "example.ts.net"; }` sets `dnsName` to
+  `<hostName>.<tailnet>` for every host without `tailscale.nodeId` or `tailscale.dnsName`; set `services.lodestar-agent.tailscale.dnsName` on a host whose
+  machine name in the tailnet differs (e.g. `laptop-1`), and
+  `services.lodestar-agent.tailscale.nodeId` to pin the node itself. `hostsFrom` cannot
+  know node IDs: they exist only once a node has joined.
+- Host names that differ only in case are refused at start.
+- A host without either fails the server module's assertion (and a hand-written
+  `hosts.json` without them makes the server refuse to start), unless
+  `testing.staticAddresses` is set. Two hosts with the same identity are refused too.
+- A host whose identity matches no node, more than one node, a node whose DNS name
+  disagrees with `nodeId`, or a node another host also matches, is shown **off** and never
+  contacted; the server logs `lodestar-server: tailscale: <host>: <why>` (once per change).
+- A MagicDNS name belongs to whichever node holds it: renaming machines in the admin
+  console moves it. `nodeId` does not move; prefer it for hosts that matter.
+
+Upgrading from a version without identities: add `tailnet` to the `hostsFrom` call (or
+`nodeId`/`dnsName` to each hand-written host) before switching the server, or the switch
+fails evaluation.
+
 ## Applying
 
 Dashboard: `http://<server>:8080` (only the allowed Tailscale users and tags
-get in).
+get in). Use the server's Tailscale IP or a name in `allowedHostnames` (default: the
+server's `networking.hostName`, its MagicDNS short name); add the MagicDNS FQDN
+(`manager.<tailnet>.ts.net`) and whatever name the agents' `managerHost` / `serverUrl`
+uses, or the CLI on those hosts is refused too. Any other `Host` gets a plain 403
+`forbidden` and logs `lodestar-server: refused a request for host ...`: this stops a page
+on another site from reaching the dashboard by pointing its own DNS name at the server
+(DNS rebinding). Names are matched exactly, never resolved.
 
 ```sh
 lodestar status                          # host, os, channel, online, running, behind, last apply
@@ -63,6 +209,18 @@ own host and restarted it).
 
 State-changing API calls need the header `X-Lodestar: 1` (CSRF guard), e.g.
 `curl -X POST -H 'X-Lodestar: 1' http://manager:8080/api/hosts/desktop/apply`.
+A browser's `Origin`, when sent (on POSTs and the WebSocket), must be the dashboard's own
+(`http://` + the `Host` it was loaded from); a request without one (curl, the CLI) is
+allowed. Every response carries `X-Frame-Options: DENY`,
+`Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff`:
+the dashboard cannot be framed by another page.
+
+The server does not follow redirects from an agent and reads at most 8 MiB of any agent
+answer. The agent answers a log in chunks of at most 1 MiB; the server keeps (streams and
+stores) at most 16 MiB of an apply's log; only when bytes beyond that exist does it end the
+log with `[lodestar: log truncated]` and stop following it until the apply ends. A log chunk
+whose text does not fit the bytes it claims, or for another offset, is refused, and at most
+64 log reads run back to back. The agent's own log file is complete.
 
 ## Service links
 
@@ -131,7 +289,8 @@ are unchanged. On the router entrance:
 
 Routes: the dashboard itself, `/api/me` (who you are and whether you can act),
 `/api/public/services`, the read routes (`/api/snapshot`, apply logs, `/api/audit`, the
-WebSocket `/api/ws`, which also needs the public URL as its `Origin`), the act routes,
+WebSocket `/api/ws`, which also needs the public URL as its `Origin`; so does every
+state-changing request that sends an `Origin`), the act routes,
 and `/auth/login`, `/auth/callback`, `/auth/logout`. Refusals are JSON `{"error": …}`:
 401 `log in first` (anonymous on a read or act route), 403 `only admins can do this`, 403
 `only over Tailscale`.
@@ -148,6 +307,8 @@ and `/auth/login`, `/auth/callback`, `/auth/logout`. Refusals are JSON `{"error"
   entrance, remove any `X-Homelab-Via` the client sent. The server trusts the header from
   trusted peers only, and only as a single header with the exact value `tailnet`; no
   header, or several, counts as unmarked.
+- Pass the browser's `Origin` through unchanged. The server does not check `Host` on this
+  listener (only trusted proxies reach it): the router must route by the public host.
 - The router terminates TLS; the server sets `__Host-` cookies (`Secure`), so the public
   URL must be `https://` (the server refuses to start with an `http://` one).
 
@@ -542,6 +703,7 @@ Agent (every enrolled host):
   `lodestar-apply-<id>` (`journalctl -u 'lodestar-apply-*'`)
 - darwin: launchd label `org.lodestar.agent`, log `/var/log/lodestar-agent.log`
 - tracked versions: `/etc/lodestar/versions.json` (from `versions`)
+- token: `tokenFile` (root, 0400/0600; the config holds only its path)
 
 Server:
 
@@ -551,6 +713,7 @@ Server:
   `updater/<input>` while an updater run works on that input, `builds/` for the build
   gate)
 - `systemctl status lodestar-server`, runs as user `lodestar-server`
+- agent tokens: `agentTokenFiles` (one per host, `lodestar-server`, 0400/0600)
 
 Every activation of an enrolled host (applies, manual `nixos-rebuild` /
 `darwin-rebuild`, boots) is appended to `activations.jsonl` and shows up in the
@@ -558,13 +721,24 @@ dashboard's audit log, with `SUDO_USER` for manual switches.
 
 ## Troubleshooting
 
-- **Host "off"**: Tailscale says the device is offline, or its name does not
-  match the agent's `hostName`.
+- **Host "off"**: Tailscale says the device is offline, or no single tailnet node has
+  the host's `nodeId` / `dnsName` (see "Host identity"; `journalctl -u lodestar-server`
+  names the reason).
 - **"agent unreachable"**: the device is online but nothing answers on 7461:
   is `lodestar-agent` running, and does the Tailscale policy allow the server
   to reach `tcp:7461` on it?
 - **403 from the agent**: the request did not come from `managerHost`'s
   Tailscale addresses (check that `managerHost` resolves on the agent host).
+- **401 from the agent**: the request had no token, or not this host's (compare
+  the server's `agentTokenFiles.<host>` with the agent's `tokenFile`; after a
+  rotation, the agent file must still list the token the server sends).
+- **503 from the agent**, or it does not start: its `tokenFile` is missing, empty,
+  a symlink, not in the token format, or readable by group/others; the agent's log says which (never the token).
+- **Server does not start: "no agent token file"** or **"agent token for <host>"**:
+  a host in `hosts` has no `agentTokenFiles` entry, or its file is unusable (the
+  server checks every token file before it serves).
+- **Plain 403 `forbidden` for a name that resolves to the server**: the name is not in
+  `allowedHostnames` (see "Applying").
 - **Dashboard says you don't have access**: your Tailscale login is not in
   `allowedUsers` and your device has none of `allowedTags`. A tagged device
   loses its user identity in Tailscale, so tag servers, not your laptop.

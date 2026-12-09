@@ -30,6 +30,8 @@ export function host(over: Partial<HostView>): HostView {
   return {
     name: "desktop",
     os: "nixos",
+    role: null,
+    location: null,
     channel: "unstable",
     online: "on",
     last_seen: null,

@@ -1,4 +1,4 @@
-use lodestar_server::config::{ServerConfig, Upstream};
+use lodestar_server::config::{HostsSource, RepoConfig, ServerConfig, Upstream};
 use std::path::PathBuf;
 
 const BASE: &str = r#""listen":"127.0.0.1:8080","agent_port":7461,"hosts_file":"/h.json",
@@ -11,6 +11,25 @@ fn parse(extra: &str) -> ServerConfig {
 
 fn with_updates(updates: &str) -> ServerConfig {
     parse(&format!(",\"updates\":{updates}"))
+}
+
+/// The server reads `repo_url`, `push_url` and `deploy_key_file` as given, and the
+/// promote pair defaults to `unstable` -> `stable` when absent, off when `null`.
+#[test]
+fn old_repo_fields_are_read_as_given() {
+    let config = parse(r#","deploy_key_file":"/etc/lodestar-server/deploy_key""#);
+    assert_eq!(config.repo_url, "u");
+    assert_eq!(config.push_url, "p");
+    assert_eq!(
+        config.deploy_key_file,
+        Some(PathBuf::from("/etc/lodestar-server/deploy_key"))
+    );
+    assert_eq!(parse("").deploy_key_file, None);
+    assert_eq!(
+        parse("").promote,
+        Some(lodestar_proto::PromoteChannels::default())
+    );
+    assert_eq!(parse(r#","promote":null"#).promote, None);
 }
 
 #[test]
@@ -177,4 +196,194 @@ fn builds_check_rejects_invalid_when_enabled() {
         .builds
         .check()
         .unwrap();
+}
+
+/// The `repos` config shape (design 3.1): the old four fields read as one repo named
+/// `default`, a `repos` list of several, both together an error, and the validation list.
+#[test]
+fn old_fields_read_as_one_default_repo() {
+    let repos = RepoConfig::read_all(&format!(
+        "{{{BASE},\"deploy_key_file\":\"/etc/lodestar-server/deploy_key\"}}"
+    ))
+    .unwrap();
+    assert_eq!(repos.len(), 1);
+    let repo = &repos[0];
+    assert_eq!(repo.name, "default");
+    assert_eq!(repo.url, "u");
+    assert_eq!(repo.push_url, Some("p".to_string()));
+    assert_eq!(
+        repo.deploy_key_file,
+        Some(PathBuf::from("/etc/lodestar-server/deploy_key"))
+    );
+    assert_eq!(repo.fetch_token_file, None);
+    assert_eq!(
+        repo.promote,
+        Some(lodestar_proto::PromoteChannels::default())
+    );
+    assert_eq!(
+        repo.hosts,
+        HostsSource::File {
+            path: PathBuf::from("/h.json")
+        }
+    );
+
+    let off = RepoConfig::read_all(&format!("{{{BASE},\"promote\":null}}")).unwrap();
+    assert_eq!(off[0].promote, None);
+}
+
+#[test]
+fn repos_with_repo_url_is_an_error() {
+    let error = RepoConfig::read_all(&format!(
+        "{{{BASE},\"repos\":[{{\"name\":\"alpha\",\"url\":\"https://example.com/alpha\",\
+         \"hosts\":{{\"kind\":\"flake\"}}}}]}}"
+    ))
+    .unwrap_err();
+    assert!(error.to_string().contains("not both"), "{error}");
+}
+
+#[test]
+fn no_repos_is_an_error() {
+    let error = RepoConfig::read_all(r#"{"repos":[]}"#).unwrap_err();
+    assert!(error.to_string().contains("at least one repo"), "{error}");
+}
+
+fn repo_json(name: &str, url: &str, extra: &str) -> String {
+    format!(r#"{{"name":"{name}","url":"{url}","hosts":{{"kind":"flake"}}{extra}}}"#)
+}
+
+fn repos_json(entries: &[String]) -> String {
+    format!(r#"{{"repos":[{}]}}"#, entries.join(","))
+}
+
+#[test]
+fn duplicate_repo_names_are_an_error() {
+    let json = repos_json(&[
+        repo_json("alpha", "https://example.com/alpha", ""),
+        repo_json("alpha", "https://example.com/other", ""),
+    ]);
+    let error = RepoConfig::read_all(&json).unwrap_err();
+    assert!(error.to_string().contains("alpha"), "{error}");
+}
+
+#[test]
+fn duplicate_repo_urls_are_an_error() {
+    let json = repos_json(&[
+        repo_json("alpha", "https://example.com/shared", ""),
+        repo_json("beta", "https://example.com/shared", ""),
+    ]);
+    let error = RepoConfig::read_all(&json).unwrap_err();
+    assert!(error.to_string().contains("shared"), "{error}");
+}
+
+#[test]
+fn bad_repo_name_is_an_error() {
+    for name in ["Alpha", "1alpha", "", "has_underscore", &"a".repeat(33)] {
+        let json = repos_json(&[repo_json(
+            name,
+            "https://example.com/alpha",
+            r#","promote":null"#,
+        )]);
+        assert!(RepoConfig::read_all(&json).is_err(), "{name:?}");
+    }
+    let json = repos_json(&[repo_json(
+        "alpha-2",
+        "https://example.com/alpha",
+        r#","promote":null"#,
+    )]);
+    RepoConfig::read_all(&json).unwrap();
+}
+
+#[test]
+fn promote_from_equal_to_is_an_error() {
+    let json = repos_json(&[repo_json(
+        "alpha",
+        "https://example.com/alpha",
+        r#","push_url":"git@example.com:alpha.git","promote":{"from":"stable","to":"stable"}"#,
+    )]);
+    let error = RepoConfig::read_all(&json).unwrap_err();
+    assert!(error.to_string().contains("differ"), "{error}");
+}
+
+#[test]
+fn promote_needs_push_url() {
+    let json = repos_json(&[repo_json(
+        "alpha",
+        "https://example.com/alpha",
+        r#","promote":{"from":"unstable","to":"stable"}"#,
+    )]);
+    let error = RepoConfig::read_all(&json).unwrap_err();
+    assert!(error.to_string().contains("push_url"), "{error}");
+}
+
+#[test]
+fn fetch_token_file_needs_https_url() {
+    let json = repo_json(
+        "alpha",
+        "git@example.com:alpha.git",
+        r#","fetch_token_file":"/run/token","promote":null"#,
+    );
+    let error = RepoConfig::read_all(&repos_json(&[json])).unwrap_err();
+    assert!(error.to_string().contains("https://"), "{error}");
+
+    let ok = repo_json(
+        "alpha",
+        "https://example.com/alpha",
+        r#","fetch_token_file":"/run/token","promote":null"#,
+    );
+    RepoConfig::read_all(&repos_json(&[ok])).unwrap();
+}
+
+#[test]
+fn bad_hosts_attr_is_an_error() {
+    let bad = r#"{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{"kind":"flake","attr":"bad attr"}}"#.to_string();
+    let error = RepoConfig::read_all(&repos_json(&[bad])).unwrap_err();
+    assert!(error.to_string().contains("hosts.attr"), "{error}");
+
+    let ok = r#"{"name":"alpha","url":"https://example.com/alpha","promote":null,"hosts":{"kind":"flake","attr":"lodestar.hosts"}}"#.to_string();
+    RepoConfig::read_all(&repos_json(&[ok])).unwrap();
+}
+
+#[test]
+fn updates_repo_rules() {
+    fn two_repos(updates: &str) -> String {
+        format!(
+            r#"{{"repos":[
+                {{"name":"alpha","url":"https://example.com/alpha","push_url":"git@example.com:alpha.git",
+                  "promote":{{"from":"unstable","to":"stable"}},"hosts":{{"kind":"flake"}}}},
+                {{"name":"beta","url":"https://example.com/beta","promote":null,"hosts":{{"kind":"flake"}}}}
+            ],"updates":{updates}}}"#
+        )
+    }
+
+    let software = r#""software":{"x":{"input":"nixpkgs","upstream":{"github":"a/b"}}}"#;
+
+    // Names a repo that is not configured.
+    let error = RepoConfig::read_all(&two_repos(&format!(r#"{{"repo":"missing",{software}}}"#)))
+        .unwrap_err();
+    assert!(error.to_string().contains("missing"), "{error}");
+
+    // Names a configured repo that has no push_url.
+    let error =
+        RepoConfig::read_all(&two_repos(&format!(r#"{{"repo":"beta",{software}}}"#))).unwrap_err();
+    assert!(error.to_string().contains("push_url"), "{error}");
+
+    // Required: several repos, software tracked, no updates.repo given.
+    let error = RepoConfig::read_all(&two_repos(&format!("{{{software}}}"))).unwrap_err();
+    assert!(error.to_string().contains("updates.repo"), "{error}");
+
+    // The named repo's own promote target, not refused.
+    let error = RepoConfig::read_all(&two_repos(&format!(
+        r#"{{"repo":"alpha","channel":"stable",{software}}}"#
+    )))
+    .unwrap_err();
+    assert!(error.to_string().contains("promote target"), "{error}");
+
+    // Valid: explicit repo with push_url, channel not its promote target.
+    RepoConfig::read_all(&two_repos(&format!(
+        r#"{{"repo":"alpha","channel":"unstable",{software}}}"#
+    )))
+    .unwrap();
+
+    // Valid: several repos, nothing tracked, updates.repo left absent.
+    RepoConfig::read_all(&two_repos(r#"{"channel":"dev"}"#)).unwrap();
 }

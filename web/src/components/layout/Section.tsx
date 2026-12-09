@@ -3,13 +3,14 @@ import type { Icon } from "@/icons";
 import { cn } from "@/lib/cn";
 
 /**
- * A part of the page under a small-caps serif heading with a rule running to the right edge,
- * like a legend on a chart.
+ * A part of the page under a small uppercase heading with a rule running to the right edge,
+ * like a legend on an instrument panel.
  */
 export function Section({
   title,
   icon: Glyph,
   label,
+  actions,
   className,
   children,
 }: {
@@ -17,12 +18,19 @@ export function Section({
   icon?: Icon;
   /** The section's accessible name when `title` is not plain text. */
   label?: string;
+  /** A control for the section, at the right end of the heading row (after the rule). */
+  actions?: ComponentChildren;
   className?: string;
   children: ComponentChildren;
 }) {
   return (
     <section aria-label={label} className={cn("min-w-0", className)}>
-      <SectionHeading icon={Glyph}>{title}</SectionHeading>
+      <div className="mb-2.5 flex items-center gap-2">
+        <SectionHeading icon={Glyph} className="mb-0 min-w-0 flex-1">
+          {title}
+        </SectionHeading>
+        {actions}
+      </div>
       {children}
     </section>
   );
@@ -40,7 +48,7 @@ export function SectionHeading({
   return (
     <h2
       className={cn(
-        "font-display text-muted tracking-label mt-0 mb-2.5 flex items-center gap-2 text-[13px] font-semibold uppercase",
+        "font-sans text-muted tracking-label mt-0 mb-2.5 flex items-center gap-2 text-[11.5px] font-bold uppercase",
         "after:border-line after:ml-1.5 after:flex-1 after:border-t after:content-['']",
         className,
       )}

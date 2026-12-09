@@ -12,7 +12,7 @@ pub(crate) fn gated_hosts(state: &AppState, channel: &str) -> Option<Vec<Managed
         return None;
     }
     let hosts: Vec<ManagedHost> = state
-        .hosts
+        .hosts()
         .iter()
         .filter(|host| host.channel == channel)
         .cloned()

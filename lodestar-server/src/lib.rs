@@ -1,5 +1,6 @@
 pub mod access;
 pub mod agent_client;
+mod agent_endpoint;
 pub mod api;
 pub mod auth;
 pub mod builds;
@@ -13,6 +14,7 @@ pub mod mirror;
 pub mod nix_sandbox;
 pub mod poller;
 mod process;
+pub mod repos;
 pub mod resend;
 pub mod server;
 pub mod state;

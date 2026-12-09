@@ -11,6 +11,7 @@ use crate::builds::{BuildBackoff, BuildGate, Builder, PrebuildQueue, RemoteBuild
 use crate::config::{Link, ManagedHost, ServerConfig};
 use crate::mirror::Mirror;
 use crate::nix_sandbox::NixSandbox;
+use crate::repos::Repos;
 use crate::tailscale::OnlineProvider;
 use crate::updates::nix_runner::{NixCommand, NixRunner};
 use crate::updates::updates_state::UpdatesState;
@@ -22,6 +23,9 @@ const BROADCAST_CAPACITY: usize = 256;
 pub struct AppState {
     pub db: DatabaseConnection,
     pub mirror: Arc<Mirror>,
+    /// The repos Lodestar manages (still one, `default`, wrapping `mirror`); the single place a
+    /// `Repo` or `ChannelKey` is resolved from.
+    pub repos: Repos,
     pub online: Arc<dyn OnlineProvider>,
     pub client: AgentClient,
     pub hosts: Vec<ManagedHost>,
@@ -67,6 +71,9 @@ pub struct AppState {
     pub(crate) resend_refused: Arc<Mutex<HashSet<(String, String)>>>,
     /// `(host, apply_id)` pairs with a live log follower.
     pub(crate) followers: Arc<Mutex<HashSet<(String, String)>>>,
+    /// `(host, apply_id)` pairs of running applies whose log reached `MAX_LOG_BYTES`: not
+    /// followed again until the apply ends.
+    pub(crate) capped_logs: Arc<Mutex<HashSet<(String, String)>>>,
     /// Serialises dashboard actions (apply, promote) from mirror fetch to recorded result, so
     /// the last press always records the newest channel head.
     pub(crate) actions: Arc<tokio::sync::Mutex<()>>,
@@ -91,11 +98,16 @@ impl AppState {
         });
         let builder = Arc::new(RemoteBuilder::from_config(&config));
         let builds = Arc::new(BuildGate::new(config.state_dir.join("builds")));
+        let repos = Repos::single(mirror.clone());
         Ok(Self {
             db,
             mirror,
+            repos,
             online,
-            client: AgentClient::new()?,
+            client: AgentClient::new(
+                config.agent_token_files.clone(),
+                hosts.iter().map(|host| host.name.as_str()),
+            )?,
             hosts,
             links: Arc::default(),
             checks: Arc::default(),
@@ -117,6 +129,7 @@ impl AppState {
             resend_builds: Arc::default(),
             resend_refused: Arc::default(),
             followers: Arc::default(),
+            capped_logs: Arc::default(),
             actions: Arc::default(),
             demo: false,
             auth: None,
@@ -126,5 +139,10 @@ impl AppState {
     /// Sends to dashboard clients; having none is fine.
     pub fn broadcast(&self, message: WsMessage) {
         let _ = self.tx.send(message);
+    }
+
+    /// The fleet's hosts: the single place hosts come from.
+    pub fn hosts(&self) -> &[ManagedHost] {
+        &self.hosts
     }
 }

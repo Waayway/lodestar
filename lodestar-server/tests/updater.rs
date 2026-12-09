@@ -19,7 +19,7 @@ use lodestar_server::updates::nix_runner::NixRunner;
 use lodestar_server::updates::update_run::{UpdateOutcome, UpdateRun, VersionChange};
 use lodestar_server::updates::updater::{commit_message, restore_last, run_all, run_input};
 use lodestar_server::updates::updater_loop::{newest_finished, next_run_at};
-use support::{Origin, git};
+use support::{Origin, agent_token_files, git};
 use tokio::sync::Notify;
 
 const INPUT: &str = "nixpkgs-unstable";
@@ -113,6 +113,10 @@ fn host(name: &str, os: &str) -> ManagedHost {
         user: "alice".into(),
         channel: "unstable".into(),
         os: os.into(),
+        node_id: None,
+        dns_name: None,
+        role: None,
+        location: None,
     }
 }
 
@@ -153,6 +157,7 @@ async fn fixture_with(builds: bool) -> Fixture {
         deploy_key_file: None,
         state_dir: dir.path().join("state"),
         access: AccessConfig::Disabled,
+        allowed_hosts: Vec::new(),
         online: OnlineSource::Static {
             addresses: HashMap::new(),
         },
@@ -177,6 +182,7 @@ async fn fixture_with(builds: bool) -> Fixture {
         },
         metrics: None,
         nix_bin: "nix".into(),
+        agent_token_files: agent_token_files(dir.path(), ["a", "b"]),
     };
     let connection = db::connect(&config.state_dir).await.unwrap();
     let mirror = Arc::new(Mirror::open_or_init(&config).await.unwrap());

@@ -154,7 +154,11 @@ async fn attempt(
             return (UpdateOutcome::PushFailed { reason }, None);
         }
     };
-    if let Some(host) = state.hosts.iter().find(|host| !valid_host_name(&host.name)) {
+    if let Some(host) = state
+        .hosts()
+        .iter()
+        .find(|host| !valid_host_name(&host.name))
+    {
         let outcome = UpdateOutcome::EvalFailed {
             host: host.name.clone(),
             log: format!("invalid host name {:?}", host.name),
@@ -192,7 +196,7 @@ async fn attempt(
         Ok(versions) => versions,
         Err(outcome) => return (outcome, None),
     };
-    let comparison = compare(&state.hosts, &before, &after, software);
+    let comparison = compare(state.hosts(), &before, &after, software);
     if comparison.downgrade {
         return (UpdateOutcome::NoChange, Some(("note", "downgrade")));
     }
@@ -282,7 +286,7 @@ async fn eval_all(
     software: &[String],
 ) -> Result<BTreeMap<String, Versions>, UpdateOutcome> {
     let mut all = BTreeMap::new();
-    for host in &state.hosts {
+    for host in state.hosts() {
         match state.nix.eval_versions(dir, host).await {
             Ok(mut versions) => {
                 versions.retain(|name, _| software.contains(name));

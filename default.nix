@@ -39,7 +39,7 @@ let
     version = "0.1.0";
     # Flake sources never contain the git-ignored node_modules/ and dist/.
     src = ./web;
-    npmDepsHash = "sha256-xaxAoobAdGT8iykDM7bPuiSBbRQVJbvOUfjbPEBQlEs=";
+    npmDepsHash = "sha256-IY/Ice9JLQviN0kKFc2wYoi7CSd/hGtFS74/n96oYmU=";
     installPhase = ''
       runHook preInstall
       cp -r dist $out

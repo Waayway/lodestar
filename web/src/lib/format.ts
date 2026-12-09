@@ -5,6 +5,7 @@ import type { AuditEvent } from "@/bindings/AuditEvent";
 import type { CheckoutStatus } from "@/bindings/CheckoutStatus";
 import type { DownReason } from "@/bindings/DownReason";
 import type { PromoteChannels } from "@/bindings/PromoteChannels";
+import type { HostRole } from "@/bindings/HostRole";
 import type { HostView } from "@/bindings/HostView";
 import type { PublicService } from "@/bindings/PublicService";
 import type { PublicServiceState } from "@/bindings/PublicServiceState";
@@ -103,6 +104,143 @@ export function hostTone(h: HostView): HostTone {
 /** The one rule for "needs attention": a failed or skipped apply, or an agent not answering. */
 export function needsAttention(t: HostTone): boolean {
   return t === "failed" || t === "skipped" || t === "warn";
+}
+
+/**
+ * How the machines table is cut into sections, as the viewer picked it (`lib/groupMode`). A
+ * third mode is this union, its sections in `GroupKeys`, a bucketing function and an entry in
+ * `GROUP_ORDER`, `GROUP_LABEL`, `hostGroup` and `hostGroupTone`.
+ */
+export type GroupMode = "status" | "type";
+
+/** The modes in the order the toggle offers them; the first is the default. */
+export const GROUP_MODES: readonly GroupMode[] = ["status", "type"];
+
+/** The sections each mode has; the keys of the modes do not overlap. */
+type GroupKeys = {
+  status: "attention" | "updating" | "off" | "ok";
+  type: HostRole;
+};
+
+/** The sections of one mode, or of any mode when it is not known which. */
+export type HostGroupKey<M extends GroupMode = GroupMode> = GroupKeys[M];
+
+/** One section of the machines table: its machines in the table's own order. */
+export type HostGroup<M extends GroupMode = GroupMode> = {
+  key: HostGroupKey<M>;
+  label: string;
+  hosts: HostView[];
+};
+
+/** Each mode's sections in the order they are drawn. */
+const GROUP_ORDER: { [M in GroupMode]: readonly HostGroupKey<M>[] } = {
+  status: ["attention", "updating", "off", "ok"],
+  type: ["server", "workstation"],
+};
+
+/** Every section's heading. The two modes' keys do not overlap, so one map holds both. */
+const GROUP_LABEL: Record<HostGroupKey, string> = {
+  attention: "Needs attention",
+  updating: "Updating",
+  off: "Off",
+  ok: "OK",
+  server: "Servers",
+  workstation: "Workstations",
+};
+
+/**
+ * Which status section a machine belongs to, read off `hostTone`, so a machine sits under the
+ * state its own status cell shows: what needs attention first, then an apply that runs, then
+ * off, then everything that applied (behind its channel or not).
+ */
+function statusGroup(h: HostView): HostGroupKey<"status"> {
+  const tone = hostTone(h);
+  if (needsAttention(tone)) return "attention";
+  if (tone === "running") return "updating";
+  if (tone === "off") return "off";
+  return "ok";
+}
+
+/**
+ * What the machine is, as its own role chip reads it: a server unless the host says
+ * workstation, so a machine's section can never disagree with the mark on its row.
+ */
+function typeGroup(h: HostView): HostGroupKey<"type"> {
+  return h.role ?? "server";
+}
+
+/** Which section a machine belongs to in a mode. */
+export function hostGroup(h: HostView, mode: GroupMode): HostGroupKey {
+  switch (mode) {
+    case "status":
+      return statusGroup(h);
+    case "type":
+      return typeGroup(h);
+  }
+}
+
+/**
+ * The machines in sections, in the mode's `GROUP_ORDER`, each by channel then name as the flat
+ * table was. Sections with no machines are left out, so nothing empty is drawn.
+ */
+export function groupHosts(hosts: HostView[], mode: GroupMode): HostGroup[] {
+  const order: readonly HostGroupKey[] = GROUP_ORDER[mode];
+  const sections = new Map<HostGroupKey, HostView[]>();
+  for (const h of hosts) {
+    const key = hostGroup(h, mode);
+    sections.set(key, [...(sections.get(key) ?? []), h]);
+  }
+  return order
+    .filter((key) => sections.has(key))
+    .map((key) => ({
+      key,
+      label: GROUP_LABEL[key],
+      hosts: sections
+        .get(key)!
+        .sort((a, b) => a.channel.localeCompare(b.channel) || a.name.localeCompare(b.name)),
+    }));
+}
+
+/**
+ * The single fact a machine's status cell shows, in the order that matters: a running, failed
+ * or skipped apply first, then an agent that does not answer, then off, then how the machine
+ * stands against its channel. `behind` is the quiet sub-note, set only when nothing is wrong
+ * and the machine does not run its channel's newest commit.
+ */
+export function hostStatus(
+  h: HostView,
+  now: number,
+): { tone: HostTone; text: string; behind: string | null } {
+  const tone = hostTone(h);
+  switch (tone) {
+    case "running":
+    case "failed":
+    case "skipped":
+      return { tone, text: applyBadge(h.last_apply, h.checkout?.flake_path ?? null).text, behind: null };
+    case "warn":
+    case "off":
+      return { tone, text: onlineLabel(h, now), behind: null };
+    default:
+      return {
+        tone,
+        text: h.behind === 0 ? "Up to date" : "Applied",
+        behind: h.behind !== null && h.behind > 0 ? behindLabel(h.behind) : null,
+      };
+  }
+}
+
+/** A machine's role as a word; null when the host does not say what it is. */
+export function roleLabel(role: HostRole | null): string | null {
+  return role === null ? null : role === "server" ? "server" : "workstation";
+}
+
+/**
+ * Where a machine stands, as the row draws it: the host's own word, "home" when it says
+ * nothing. `away` is any location but home, which gets the cloud mark instead of the house.
+ */
+export function locationLabel(location: string | null): { text: string; away: boolean } {
+  const text = location ?? "home";
+  return { text, away: text !== "home" };
 }
 
 /** A sentence for an agent's answer to an apply the server sent it, or null when it started. */

@@ -60,7 +60,7 @@ pub fn channel_build(
 /// The metrics per gated channel that has a recorded build of its head.
 pub async fn build_metrics(state: &AppState) -> BTreeMap<String, BuildMetric> {
     let channels: std::collections::BTreeSet<&str> = state
-        .hosts
+        .hosts()
         .iter()
         .map(|host| host.channel.as_str())
         .collect();

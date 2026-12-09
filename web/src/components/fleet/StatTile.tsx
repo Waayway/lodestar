@@ -23,8 +23,8 @@ export function StatTile({
         <Glyph aria-hidden="true" className={cn("size-[22px]", spin && "animate-spin")} />
       </div>
       <div>
-        <b className="font-display block text-2xl leading-tight font-semibold tabular-nums">{value}</b>
-        <span className="text-muted text-[12.5px]">{label}</span>
+        <b className="font-mono block text-[21px] leading-tight font-bold tabular-nums">{value}</b>
+        <span className="text-muted tracking-label text-[10.5px] uppercase">{label}</span>
       </div>
     </div>
   );

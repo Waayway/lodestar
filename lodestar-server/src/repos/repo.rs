@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::mirror::Mirror;
 
+#[derive(Clone)]
 pub struct Repo {
     pub name: String,
     pub mirror: Arc<Mirror>,

@@ -8,6 +8,7 @@ use crate::mirror::Mirror;
 use super::repo::Repo;
 use super::repo_name::DEFAULT_REPO_NAME;
 
+#[derive(Clone)]
 pub struct Repos {
     repos: Vec<Repo>,
 }

@@ -3,7 +3,7 @@
 use anyhow::ensure;
 use lodestar_proto::LogChunk;
 
-use crate::agent_client::MAX_RESPONSE_BYTES;
+use crate::agent_client::{AgentEndpoint, MAX_RESPONSE_BYTES};
 use crate::state::AppState;
 
 /// The most log text the server keeps (and stores) of one apply.
@@ -143,7 +143,7 @@ impl LogCap {
 /// agent chunk is followed by another read, and never more than `MAX_LOG_READS` of them.
 pub(crate) async fn read_log_capped(
     state: &AppState,
-    base: &str,
+    base: &AgentEndpoint,
     apply_id: &str,
 ) -> anyhow::Result<String> {
     let mut cap = LogCap::new();

@@ -5,6 +5,7 @@ use sea_orm::TransactionTrait;
 
 use super::log_cap::read_log_capped;
 use super::log_follower::follow_log;
+use crate::agent_client::AgentEndpoint;
 use crate::clock::now;
 use crate::config::ManagedHost;
 use crate::db;
@@ -32,7 +33,7 @@ fn is_terminal(state: &str) -> bool {
 pub(super) async fn record_apply(
     state: &AppState,
     host: &ManagedHost,
-    base: &str,
+    base: &AgentEndpoint,
     record: &ApplyRecord,
 ) -> anyhow::Result<()> {
     if record.state == ApplyState::Running {

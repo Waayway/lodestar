@@ -385,7 +385,7 @@ async fn metrics_listener_serves_and_dashboard_does_not() {
         agent_token_files: Default::default(),
     };
     let online = Arc::new(StaticOnline::new(&HashMap::new()).unwrap());
-    let handle = server::start(config, vec![], vec![], online, false)
+    let handle = server::start(config, vec![], vec![], vec![], online, false)
         .await
         .unwrap();
     handle.state.versions.lock().unwrap().insert(

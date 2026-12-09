@@ -219,6 +219,11 @@
                 inherit pkgs lib;
                 nixosModule = self.nixosModules.default;
               };
+              # Today's server options render the pinned config.json and hosts.json (evaluation only).
+              server-config-golden = import ./nix/tests/server-config-golden.nix {
+                inherit pkgs lib;
+                nixosModule = self.nixosModules.server;
+              };
               # The cache host's prune and publish scripts against a fixture directory.
               cache-prune = import ./nix/tests/cache-prune.nix { inherit pkgs; };
               links-from = import ./nix/tests/links-from.nix {

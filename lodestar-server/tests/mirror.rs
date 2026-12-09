@@ -99,6 +99,49 @@ async fn mirror_of(origin: &Origin) -> (Mirror, tempfile::TempDir) {
 }
 
 #[tokio::test]
+async fn mirror_is_created_at_state_dir_mirror_git() {
+    let origin = Origin::new();
+    origin.commit("first", "unstable");
+    let state = tempfile::tempdir().unwrap();
+    let _mirror = Mirror::open_or_init(&config(state.path(), origin.bare.to_str().unwrap()))
+        .await
+        .unwrap();
+    let mirror_dir = state.path().join("mirror.git");
+    assert!(mirror_dir.join("HEAD").exists());
+    assert_eq!(
+        git(&mirror_dir, &["rev-parse", "--is-bare-repository"]),
+        "true"
+    );
+    let entries: Vec<_> = std::fs::read_dir(state.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(entries, vec![std::ffi::OsString::from("mirror.git")]);
+}
+
+#[tokio::test]
+async fn fetch_uses_repo_url_and_push_uses_push_url() {
+    // Two separate bare repos: fetching must read the first, and promote's push must land
+    // only on the second.
+    let fetch_origin = Origin::new();
+    let commit = fetch_origin.commit("first", "unstable");
+    let push_origin = Origin::new();
+    let state = tempfile::tempdir().unwrap();
+    let mut server_config = config(state.path(), fetch_origin.bare.to_str().unwrap());
+    server_config.push_url = push_origin.bare.to_str().unwrap().into();
+    let mirror = Mirror::open_or_init(&server_config).await.unwrap();
+    assert_eq!(mirror.head("unstable").await, Some(commit.clone()));
+
+    mirror.promote(&commit).await.unwrap();
+    assert_eq!(push_origin.bare_ref("stable"), commit);
+    assert_eq!(
+        git(&fetch_origin.bare, &["for-each-ref", "refs/heads/stable"]),
+        "",
+        "the push must not touch repo_url's remote"
+    );
+}
+
+#[tokio::test]
 async fn head_after_fetch() {
     let origin = Origin::new();
     let first_commit = origin.commit("first", "unstable");

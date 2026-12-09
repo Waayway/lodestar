@@ -13,6 +13,25 @@ fn with_updates(updates: &str) -> ServerConfig {
     parse(&format!(",\"updates\":{updates}"))
 }
 
+/// The server reads `repo_url`, `push_url` and `deploy_key_file` as given, and the
+/// promote pair defaults to `unstable` -> `stable` when absent, off when `null`.
+#[test]
+fn old_repo_fields_are_read_as_given() {
+    let config = parse(r#","deploy_key_file":"/etc/lodestar-server/deploy_key""#);
+    assert_eq!(config.repo_url, "u");
+    assert_eq!(config.push_url, "p");
+    assert_eq!(
+        config.deploy_key_file,
+        Some(PathBuf::from("/etc/lodestar-server/deploy_key"))
+    );
+    assert_eq!(parse("").deploy_key_file, None);
+    assert_eq!(
+        parse("").promote,
+        Some(lodestar_proto::PromoteChannels::default())
+    );
+    assert_eq!(parse(r#","promote":null"#).promote, None);
+}
+
 #[test]
 fn nix_shape_parses() {
     let config = parse(

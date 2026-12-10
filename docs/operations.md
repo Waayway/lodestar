@@ -23,6 +23,43 @@ files, or has commits that are not on `origin/<channel>` (and when the commit
 is not on the channel at all).
 Nothing on a host changes without an apply.
 
+## Several repos
+
+By default the server mirrors one repo (`repoUrl`, `pushUrl`, `deployKeyFile`,
+`promote`, `hosts`). `services.lodestar-server.repos.<name>` configures
+several instead, each with its own URL, push URL, deploy key, promote pair
+and host list; `repoUrl` and `repos` are mutually exclusive (set one or the
+other), and while `repos` is set the top-level `hosts` must be empty - list
+each repo's hosts at `repos.<name>.hosts` or `repos.<name>.hostsFromFlake`.
+
+- **Host list, per repo**: either a static `hosts` (same shape as the
+  top-level option), or `hostsFromFlake = true` to read the repo's own flake
+  output (`hostsAttr`, default `lodestar.hosts`) at each channel head, at
+  runtime - the repo's own `lodestar.lib.hostsFrom { ... }`, no build-time
+  list to keep in sync. Exactly one of the two is required.
+- **Private fetch**: `repos.<name>.fetchTokenFile` is a read-only token for an
+  `https://` `url` (a GitHub fine-grained PAT or similar read-only token).
+  This module only takes the path: the consumer creates and owns the file
+  (e.g. a second opnix secret of the same 1Password item as the deploy key),
+  `owner = "lodestar-server"; mode = "0400";`. The server never adds
+  `lodestar-server` to any group for it, and re-reads the file on every
+  fetch, so rotating the token needs no restart.
+- **Order**: repos are read in attribute-name order (alphabetical by the
+  `repos.<name>` key, not declaration order) - this is the order written into
+  `config.json`'s `repos` array, and the order that breaks a tie when a host
+  is listed by two repos (see below).
+- **A host moving between repos**: a host belongs to the repo whose mirror
+  holds its running commit; with no mirror holding it (or two that do), the
+  first repo in the order above. Moving a host for real means re-cloning its
+  checkout from the new repo and rebuilding by hand (Lodestar never rewinds a
+  checkout, and a filtered repo's history is usually unrelated to the old
+  one) - within a minute the server notices the new commit and moves the host
+  over, same channel, with a `repo-changed` audit event.
+
+See `README.md`'s option table for the full list, including `updates.repo`
+(which repo the updater pushes to; required with several repos while
+`updates.software` tracks something).
+
 ## Enrolling a host
 
 1. In the host's configuration: `services.lodestar-agent.enable = true;` plus

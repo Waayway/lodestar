@@ -316,6 +316,12 @@
               pkgs = linuxPkgs;
               modules = [ self.nixosModules.default ];
             };
+            # Two repos: a plain remote's own hostsFromFlake, and an https remote behind
+            # fetchTokenFile. Needs KVM.
+            x86_64-linux.vm-multirepo = import ./nix/tests/vm-multirepo.nix {
+              pkgs = linuxPkgs;
+              modules = [ self.nixosModules.default ];
+            };
           };
 
       devShells = forEachSystem (

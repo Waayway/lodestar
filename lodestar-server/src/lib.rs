@@ -10,6 +10,7 @@ pub mod db;
 pub mod demo;
 pub mod embed;
 pub mod flake_lock;
+pub mod git_credential;
 pub mod mirror;
 pub mod nix_sandbox;
 pub mod poller;

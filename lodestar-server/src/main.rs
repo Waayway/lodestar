@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use lodestar_server::config::{ServerConfig, load_hosts, load_links};
-use lodestar_server::{demo, server, tailscale};
+use lodestar_server::{demo, git_credential, server, tailscale};
 
 #[derive(Parser)]
 #[command(
@@ -38,6 +38,15 @@ enum Command {
         #[arg(long, default_value_t = 1.0)]
         speed: f64,
     },
+    /// Answers a git credential request (design 3.2): git appends the operation (`get`,
+    /// `store` or `erase`) itself, so this is never typed by hand.
+    #[command(name = "git-credential")]
+    GitCredential {
+        /// The token file; its first line is the password.
+        token_file: PathBuf,
+        /// Only `get` is answered; anything else prints nothing.
+        operation: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -67,7 +76,7 @@ async fn run(command: Command) -> anyhow::Result<()> {
         Command::Serve {
             config: config_path,
         } => {
-            let config = ServerConfig::load(&config_path)?;
+            let (config, repos) = ServerConfig::load(&config_path)?;
             let hosts = load_hosts(&config.hosts_file)?;
             let links = match &config.links_file {
                 Some(path) => load_links(path)?,
@@ -75,10 +84,18 @@ async fn run(command: Command) -> anyhow::Result<()> {
             };
             let online =
                 tailscale::provider_from_config(&config.online, &config.tailscale_bin, &hosts)?;
-            server::start(config, hosts, links, online, false)
-                .await?
-                .wait()
-                .await
+            let fetch_token_file = repos[0].fetch_token_file.clone();
+            server::start_with_fetch_token_file(
+                config,
+                hosts,
+                links,
+                online,
+                false,
+                fetch_token_file,
+            )
+            .await?
+            .wait()
+            .await
         }
         Command::Demo { listen, speed } => {
             let handle = demo::start(listen, speed).await?;
@@ -88,6 +105,15 @@ async fn run(command: Command) -> anyhow::Result<()> {
                 result = handle.wait() => result,
                 result = tokio::signal::ctrl_c() => result.context("waiting for Ctrl-C"),
             }
+        }
+        Command::GitCredential {
+            token_file,
+            operation,
+        } => {
+            // Always exits 0: an answer failure must fall through to git, not print anything
+            // (design 3.2), and a write failure on `out` is not worth a diagnostic here.
+            let _ = git_credential::answer(&operation, &token_file, &mut std::io::stdout());
+            Ok(())
         }
     }
 }

@@ -14,5 +14,5 @@ pub use host_poll::poll_once;
 pub use log_cap::MAX_LOG_BYTES;
 pub(crate) use log_cap::read_log_capped;
 pub use log_follower::follow_log;
-pub use poll_loop::spawn;
+pub use poll_loop::{fetch_all_repos, spawn};
 pub use reachability::agent_base;

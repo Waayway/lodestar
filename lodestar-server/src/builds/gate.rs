@@ -18,6 +18,7 @@ use super::result_file::{BuildResult, HostResult, is_built_here};
 use crate::clock;
 use crate::config::ManagedHost;
 use crate::mirror::Mirror;
+use crate::repos::{ChannelKey, DEFAULT_REPO_NAME, Repo, Repos};
 use crate::state::AppState;
 
 /// How long a result file is kept after it was last written, unless a channel still points at it.
@@ -49,12 +50,25 @@ impl BuildGate {
         Self { dir }
     }
 
-    /// The result of `commit` for the Linux hosts among `hosts`, building (and publishing) the
-    /// ones that have none yet. Waits while another caller holds the commit's lock. Without
-    /// Linux hosts it returns what is recorded and never waits.
+    /// `ensure_built_for`, for the default repo (today's single-repo behaviour: used directly by
+    /// every pinned test and by any caller that has not resolved a `Repo` yet).
     pub async fn ensure_built(
         &self,
         state: &AppState,
+        commit: &str,
+        hosts: &[ManagedHost],
+    ) -> anyhow::Result<BuildResult> {
+        self.ensure_built_for(state, state.repos.default_repo(), commit, hosts)
+            .await
+    }
+
+    /// The result of `commit` for the Linux hosts among `hosts`, building (and publishing) the
+    /// ones that have none yet, in `repo`'s mirror. Waits while another caller holds the
+    /// commit's lock. Without Linux hosts it returns what is recorded and never waits.
+    pub async fn ensure_built_for(
+        &self,
+        state: &AppState,
+        repo: &Repo,
         commit: &str,
         hosts: &[ManagedHost],
     ) -> anyhow::Result<BuildResult> {
@@ -71,11 +85,12 @@ impl BuildGate {
         // while the build it started goes on.
         let gate = self.clone();
         let task_state = state.clone();
+        let task_repo = repo.clone();
         let task_commit = commit.to_string();
         let result = join(
             commit,
             tokio::spawn(async move {
-                gate.ensure_built_locked(&task_state, &task_commit, &hosts)
+                gate.ensure_built_locked(&task_state, &task_repo, &task_commit, &hosts)
                     .await
             }),
         )
@@ -89,6 +104,7 @@ impl BuildGate {
     async fn ensure_built_locked(
         &self,
         state: &AppState,
+        repo: &Repo,
         commit: &str,
         hosts: &[ManagedHost],
     ) -> anyhow::Result<BuildResult> {
@@ -103,9 +119,7 @@ impl BuildGate {
         // The hosts already recorded ok on a channel that may advance to this commit: the
         // advance publishes their paths, which the builder's GC may have collected since, so
         // they are realised again in the same call (instant while the builder still has them).
-        let refresh = self
-            .advancing_hosts(state, &result, &index, &channels)
-            .await;
+        let refresh = self.advancing_hosts(repo, &result, &index, &channels).await;
         let mut to_build: Vec<ManagedHost> = missing.iter().chain(&refresh).cloned().collect();
         to_build.sort_by(|left, right| left.name.cmp(&right.name));
         if to_build.is_empty() {
@@ -115,8 +129,7 @@ impl BuildGate {
         let work = self.dir.join("work").join(commit);
         std::fs::create_dir_all(self.dir.join("work"))
             .with_context(|| format!("creating {}", self.dir.join("work").display()))?;
-        state
-            .mirror
+        repo.mirror
             .worktree_at(commit, &work)
             .await
             .with_context(|| format!("checking out {commit} to build it"))?;
@@ -124,7 +137,7 @@ impl BuildGate {
         let builder = state.builder.clone();
         let build_dir = work.clone();
         let outcome = tokio::spawn(async move { builder.build(&build_dir, &to_build).await }).await;
-        state.mirror.remove_worktree(&work).await;
+        repo.mirror.remove_worktree(&work).await;
         let builds = match outcome {
             Ok(builds) => builds,
             Err(error) if error.is_panic() => bail!("builder panicked while building {commit}"),
@@ -160,7 +173,7 @@ impl BuildGate {
         };
         let (built, refreshed) = (realised(&missing), realised(&refresh));
         let result = self
-            .publish_and_write(state, result, built, refreshed, &channels)
+            .publish_and_write(state, repo, result, built, refreshed, &channels)
             .await?;
         match unreachable {
             Some(reason) => Err(anyhow::Error::msg(reason)),
@@ -169,28 +182,29 @@ impl BuildGate {
     }
 
     /// The Linux hosts recorded ok in `result` on each channel in `channels` that would advance
-    /// to the commit once all its hosts are ok: the commit is the channel's mirror head and not
-    /// its current build in `index`. Read without the index lock; `publish_and_write` checks
-    /// again under it and only advances a channel all of whose hosts were realised in the call.
+    /// to the commit once all its hosts are ok: the commit is the channel's mirror head (of
+    /// `repo`'s mirror) and not its current build in `index`. Read without the index lock;
+    /// `publish_and_write` checks again under it and only advances a channel all of whose hosts
+    /// were realised in the call.
     async fn advancing_hosts(
         &self,
-        state: &AppState,
+        repo: &Repo,
         result: &BuildResult,
         index: &ChannelIndex,
         channels: &BTreeSet<String>,
     ) -> Vec<ManagedHost> {
         let mut hosts = Vec::new();
         for channel in channels {
+            let key = ChannelKey::new(repo.name.clone(), channel.clone()).index_key();
             if index
-                .get(channel)
+                .get(&key)
                 .is_some_and(|heads| heads.current == result.commit)
-                || state.mirror.head(channel).await.as_deref() != Some(result.commit.as_str())
+                || repo.mirror.head(channel).await.as_deref() != Some(result.commit.as_str())
             {
                 continue;
             }
             hosts.extend(
-                state
-                    .hosts()
+                repo.hosts
                     .iter()
                     .filter(|host| &host.channel == channel && is_built_here(host))
                     .filter(|host| {
@@ -208,14 +222,16 @@ impl BuildGate {
     /// Under the commit's lock: merges the hosts in `built` that `result` has no entry for yet
     /// (recorded results are final) into `result`, and of `refreshed` (recorded hosts realised
     /// again) the ones that now failed. Advances every channel in `channels` whose Linux hosts
-    /// are all ok at the commit and were all realised in this call (in `built` or `refreshed`),
-    /// when the commit is that channel's mirror head and not its current build yet, and
-    /// publishes the new ok paths plus every ok path of the advanced channels (the cache may
-    /// have pruned them). Writes the result and the index only after the publish succeeded; a
-    /// failed publish records nothing and is an error.
+    /// (of `repo`) are all ok at the commit and were all realised in this call (in `built` or
+    /// `refreshed`), when the commit is that channel's mirror head and not its current build
+    /// yet, and publishes the new ok paths plus every ok path of the advanced channels (the
+    /// cache may have pruned them). Writes the result and the index only after the publish
+    /// succeeded; a failed publish records nothing and is an error. On a write, drops index
+    /// entries whose repo or channel is no longer configured (design 5).
     async fn publish_and_write(
         &self,
         state: &AppState,
+        repo: &Repo,
         mut result: BuildResult,
         mut built: BTreeMap<String, HostResult>,
         refreshed: BTreeMap<String, HostResult>,
@@ -242,8 +258,8 @@ impl BuildGate {
             .collect();
         let mut advanced = false;
         for channel in channels {
-            let channel_hosts: Vec<&ManagedHost> = state
-                .hosts()
+            let channel_hosts: Vec<&ManagedHost> = repo
+                .hosts
                 .iter()
                 .filter(|host| &host.channel == channel && is_built_here(host))
                 .collect();
@@ -255,18 +271,19 @@ impl BuildGate {
                             .get(&host.name)
                             .is_some_and(|host_result| host_result.ok)
                 });
+            let index_key = ChannelKey::new(repo.name.clone(), channel.clone()).index_key();
             if !all_ok
                 || index
-                    .get(channel)
+                    .get(&index_key)
                     .is_some_and(|heads| heads.current == commit)
             {
                 continue;
             }
-            if state.mirror.head(channel).await.as_deref() != Some(commit.as_str()) {
+            if repo.mirror.head(channel).await.as_deref() != Some(commit.as_str()) {
                 continue;
             }
-            let heads = ChannelHeads::advance(index.get(channel), &commit);
-            index.insert(channel.clone(), heads);
+            let heads = ChannelHeads::advance(index.get(&index_key), &commit);
+            index.insert(index_key, heads);
             advanced = true;
             paths.extend(
                 channel_hosts
@@ -286,6 +303,7 @@ impl BuildGate {
             self.write_result(&result)?;
         }
         if advanced {
+            drop_unconfigured_repos(&mut index, &state.repos);
             write_atomically(
                 &self.dir.join(INDEX_FILE),
                 &serde_json::to_vec_pretty(&index)?,
@@ -326,17 +344,29 @@ impl BuildGate {
             .collect()
     }
 
-    /// Records the updater's `build_dir` results for `commit` like `ensure_built` records its
-    /// own: under the lock, hosts that have a result already keep it, the new ok paths are
-    /// published and each channel of the recorded hosts advances when the commit is its head and
-    /// all its Linux hosts are ok.
+    /// `record_built_for`, for the default repo (today's single-repo behaviour).
+    pub async fn record_built(
+        &self,
+        state: &AppState,
+        commit: &str,
+        results: BTreeMap<String, HostResult>,
+    ) -> anyhow::Result<BuildResult> {
+        self.record_built_for(state, state.repos.default_repo(), commit, results)
+            .await
+    }
+
+    /// Records the updater's `build_dir` results for `commit` on `repo` like `ensure_built_for`
+    /// records its own: under the lock, hosts that have a result already keep it, the new ok
+    /// paths are published and each channel of the recorded hosts advances when the commit is
+    /// its head (in `repo`'s mirror) and all its Linux hosts are ok.
     ///
     /// The updater pushes the commit before calling this, so a prebuild after a mirror fetch in
     /// between may build the same commit once more; that is harmless (same derivations, already
     /// on the builder store) and its result wins here.
-    pub async fn record_built(
+    pub async fn record_built_for(
         &self,
         state: &AppState,
+        repo: &Repo,
         commit: &str,
         results: BTreeMap<String, HostResult>,
     ) -> anyhow::Result<BuildResult> {
@@ -345,6 +375,7 @@ impl BuildGate {
         }
         let gate = self.clone();
         let task_state = state.clone();
+        let task_repo = repo.clone();
         let task_commit = commit.to_string();
         join(
             commit,
@@ -355,14 +386,15 @@ impl BuildGate {
                     .unwrap_or_else(|| BuildResult::empty(&task_commit));
                 // Every channel of a recorded host may advance (an update bumps hosts of
                 // several channels at once).
-                let hosts: Vec<ManagedHost> = task_state
-                    .hosts()
+                let hosts: Vec<ManagedHost> = task_repo
+                    .hosts
                     .iter()
                     .filter(|host| results.contains_key(&host.name) && is_built_here(host))
                     .cloned()
                     .collect();
                 gate.publish_and_write(
                     &task_state,
+                    &task_repo,
                     result,
                     results,
                     BTreeMap::new(),
@@ -401,6 +433,19 @@ impl BuildGate {
     /// `builds/work/` and prunes the mirror's registrations of those worktrees. Errors are
     /// logged; this is cleanup.
     pub async fn clear_stale_work(&self, mirror: &Mirror) {
+        self.remove_work_dir();
+        mirror.prune_worktrees().await;
+    }
+
+    /// `clear_stale_work`, for every configured repo's mirror (design 5).
+    pub async fn clear_stale_work_all(&self, repos: &Repos) {
+        self.remove_work_dir();
+        for repo in repos.iter() {
+            repo.mirror.prune_worktrees().await;
+        }
+    }
+
+    fn remove_work_dir(&self) {
         let work = self.dir.join("work");
         match std::fs::remove_dir_all(&work) {
             Ok(()) => {}
@@ -410,7 +455,6 @@ impl BuildGate {
                 work.display()
             ),
         }
-        mirror.prune_worktrees().await;
     }
 
     /// The recorded result of `commit`, if there is a readable one.
@@ -621,6 +665,21 @@ fn channels_of(hosts: &[ManagedHost]) -> BTreeSet<String> {
         .filter(|host| is_built_here(host))
         .map(|host| host.channel.clone())
         .collect()
+}
+
+/// Drops the index entries of `index` whose repo (the part of the D4 key before `:`, or
+/// `default` for a bare key) is no longer in `repos` (design 5): removing a repo from the
+/// config, then writing the index again, drops its cached channel heads. A channel with no
+/// host right now keeps its entry; only a channel whose *repo* is gone is dropped, so a cache
+/// seeded directly (as some tests do) is not disturbed by an unrelated write.
+fn drop_unconfigured_repos(index: &mut ChannelIndex, repos: &Repos) {
+    let names: BTreeSet<&str> = repos.iter().map(|repo| repo.name.as_str()).collect();
+    index.retain(|key, _| {
+        let repo_name = key
+            .split_once(':')
+            .map_or(DEFAULT_REPO_NAME, |(repo, _)| repo);
+        names.contains(repo_name)
+    });
 }
 
 /// Awaits the locked work on `commit`; a panic there (its locks are released by then) is an

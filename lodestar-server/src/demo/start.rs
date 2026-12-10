@@ -156,6 +156,7 @@ pub async fn start(listen: SocketAddr, speed: f64) -> anyhow::Result<DemoHandle>
     let online: Arc<dyn OnlineProvider> = Arc::new(DemoOnline::new(peers));
     let server = server::start(
         config.clone(),
+        Vec::new(),
         hosts.clone(),
         links.clone(),
         online.clone(),

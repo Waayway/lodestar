@@ -512,9 +512,10 @@ async fn server_start_binds_both_listeners() {
     config.proxy = Some(proxy_config(free, &["127.0.0.1"], dir.path()));
     let online = Arc::new(StaticOnline::new(&HashMap::new()).unwrap());
 
-    let handle = lodestar_server::server::start(config, vec![host()], Vec::new(), online, false)
-        .await
-        .unwrap();
+    let handle =
+        lodestar_server::server::start(config, vec![], vec![host()], Vec::new(), online, false)
+            .await
+            .unwrap();
     let proxy_addr = handle.proxy_addr.expect("router entrance bound");
     assert_eq!(proxy_addr, free);
     let anonymous = me(&format!("http://{proxy_addr}"), None).await;

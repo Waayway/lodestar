@@ -7,8 +7,23 @@ use super::AppState;
 use super::host_view::host_view_with;
 use super::service_view::service_views;
 use crate::builds::channel_build;
+use crate::repos::{ChannelKey, Repo};
 
-/// One view per channel used by a managed host, sorted by name.
+/// The repo whose own `hosts` list a channel name: the first, in config order, that lists a
+/// host on it (falling back to the default repo for a name no repo lists, which cannot happen
+/// for a name drawn from `state.hosts()`). Two repos sharing a channel name is ambiguous and
+/// resolved to the first in config order, like D3's fallback; disambiguating it on the wire is
+/// PR 6 (`ChannelView` has no `repo` field yet).
+pub(crate) fn channel_repo<'a>(state: &'a AppState, channel: &str) -> &'a Repo {
+    state
+        .repos
+        .iter()
+        .find(|repo| repo.hosts.iter().any(|host| host.channel == channel))
+        .unwrap_or_else(|| state.repos.default_repo())
+}
+
+/// One view per channel used by a managed host, sorted by name; the head comes from the
+/// channel's own repo mirror (design 5).
 pub async fn channels(state: &AppState) -> Vec<ChannelView> {
     let names: BTreeSet<&str> = state
         .hosts()
@@ -16,12 +31,14 @@ pub async fn channels(state: &AppState) -> Vec<ChannelView> {
         .map(|host| host.channel.as_str())
         .collect();
     join_all(names.into_iter().map(|name| async move {
-        let head = state.mirror.head(name).await;
+        let repo = channel_repo(state, name);
+        let head = repo.mirror.head(name).await;
         let head_subject = match &head {
-            Some(commit) => state.mirror.subject(commit).await,
+            Some(commit) => repo.mirror.subject(commit).await,
             None => None,
         };
-        let build = channel_build(state, name, head.as_deref());
+        let key = ChannelKey::new(repo.name.clone(), name.to_string());
+        let build = channel_build(state, &key, head.as_deref());
         ChannelView {
             name: name.to_string(),
             head,

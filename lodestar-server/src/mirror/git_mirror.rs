@@ -28,15 +28,33 @@ impl Mirror {
     /// Creates `<state_dir>/mirror.git` when missing and does a first fetch. A failing first
     /// fetch is not fatal (the server may start offline); later `fetch` calls report errors.
     pub async fn open_or_init(config: &ServerConfig) -> anyhow::Result<Mirror> {
-        let path = config.state_dir.join("mirror.git");
+        Self::open_or_init_at(
+            config.state_dir.join("mirror.git"),
+            &config.repo_url,
+            &config.push_url,
+            config.deploy_key_file.clone(),
+            config.promote.clone(),
+        )
+        .await
+    }
+
+    /// `open_or_init`, for one repo of a multi-repo config (design D5): `path` is that repo's
+    /// mirror path, the rest its own URL pair, deploy key and promote pair.
+    pub async fn open_or_init_at(
+        path: PathBuf,
+        repo_url: &str,
+        push_url: &str,
+        deploy_key: Option<PathBuf>,
+        promote: Option<PromoteChannels>,
+    ) -> anyhow::Result<Mirror> {
         let mirror = Mirror {
             path,
-            repo_url: config.repo_url.clone(),
-            push_url: config.push_url.clone(),
-            deploy_key: config.deploy_key_file.clone(),
+            repo_url: repo_url.to_string(),
+            push_url: push_url.to_string(),
+            deploy_key,
             fetch_token_file: None,
             server_binary: None,
-            promote: config.promote.clone(),
+            promote,
             write_lock: tokio::sync::Mutex::new(()),
         };
         if !mirror.path.join("HEAD").exists() {
@@ -117,7 +135,8 @@ impl Mirror {
         output.ok().then(|| output.stdout.trim().to_string())
     }
 
-    async fn has_commit(&self, commit: &str) -> bool {
+    /// Whether `commit` is in the mirror's object store, fetched or not.
+    pub(crate) async fn has_commit(&self, commit: &str) -> bool {
         is_commit_hash(commit)
             && self
                 .git(["cat-file", "-e", &format!("{commit}^{{commit}}")])

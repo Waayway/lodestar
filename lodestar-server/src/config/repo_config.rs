@@ -66,6 +66,13 @@ struct OldShapeFields {
 }
 
 impl RepoConfig {
+    /// `read_all` of the config file at `path`.
+    pub fn read_all_from_file(path: &std::path::Path) -> anyhow::Result<Vec<RepoConfig>> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("reading config {}", path.display()))?;
+        Self::read_all(&text).with_context(|| format!("parsing config {}", path.display()))
+    }
+
     /// Reads `repos`, or the old shape as one repo named `default` (design 3.1); both shapes
     /// together, or neither, is an error. Validates the result (3.1) before returning it.
     pub fn read_all(config_json: &str) -> anyhow::Result<Vec<RepoConfig>> {

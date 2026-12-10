@@ -16,7 +16,20 @@ use crate::clock;
 use crate::config::{ManagedHost, valid_host_name};
 use crate::db::{insert_audit, recent_audit_of_kind};
 use crate::mirror::PushError;
+use crate::repos::Repo;
 use crate::state::AppState;
+
+/// The repo the updater's core acts on (design 5, D7): `updates.repo` when set, else the
+/// default repo (today's single-repo behaviour, unchanged with one repo configured).
+fn updates_repo(state: &AppState) -> &Repo {
+    state
+        .config
+        .updates
+        .repo
+        .as_deref()
+        .and_then(|name| state.repos.get(name))
+        .unwrap_or_else(|| state.repos.default_repo())
+}
 
 /// How many `update` audit events `restore_last` looks at.
 const RESTORE_LIMIT: u64 = 1000;
@@ -56,10 +69,11 @@ pub async fn run_all_locked(state: &AppState, running: RunGuard) -> Vec<UpdateRu
 /// One run for `input`; only `software` counts as a change. The result is recorded as an
 /// audit event and as the input's last run. The worktree is removed afterwards.
 pub async fn run_input(state: &AppState, input: &str, software: &[String]) -> UpdateRun {
+    let repo = updates_repo(state);
     let (outcome, extra) = if valid_input(input) {
         let dir = state.config.state_dir.join("updater").join(input);
-        let result = attempt(state, input, software, &dir).await;
-        state.mirror.remove_worktree(&dir).await;
+        let result = attempt(state, repo, input, software, &dir).await;
+        repo.mirror.remove_worktree(&dir).await;
         result
     } else {
         let log = format!("invalid input name {input:?}");
@@ -132,9 +146,11 @@ fn valid_input(input: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
 }
 
-/// Steps 1-6 in the worktree at `dir`; the second value is an extra audit detail (key, value).
+/// Steps 1-6 in the worktree at `dir`, on `repo`; the second value is an extra audit detail
+/// (key, value).
 async fn attempt(
     state: &AppState,
+    repo: &Repo,
     input: &str,
     software: &[String],
     dir: &Path,
@@ -147,18 +163,14 @@ async fn attempt(
         let reason = format!("creating {}: {error}", parent.display());
         return (UpdateOutcome::PushFailed { reason }, None);
     }
-    let base = match state.mirror.worktree(channel, dir).await {
+    let base = match repo.mirror.worktree(channel, dir).await {
         Ok(base) => base,
         Err(error) => {
             let reason = format!("preparing the worktree: {error:#}");
             return (UpdateOutcome::PushFailed { reason }, None);
         }
     };
-    if let Some(host) = state
-        .hosts()
-        .iter()
-        .find(|host| !valid_host_name(&host.name))
-    {
+    if let Some(host) = repo.hosts.iter().find(|host| !valid_host_name(&host.name)) {
         let outcome = UpdateOutcome::EvalFailed {
             host: host.name.clone(),
             log: format!("invalid host name {:?}", host.name),
@@ -166,7 +178,7 @@ async fn attempt(
         return (outcome, None);
     }
     // 2. Versions at the current lock.
-    let before = match eval_all(state, dir, software).await {
+    let before = match eval_all(state, repo, dir, software).await {
         Ok(versions) => versions,
         Err(outcome) => return (outcome, None),
     };
@@ -192,11 +204,11 @@ async fn attempt(
         return (UpdateOutcome::NoChange, None);
     }
     // 4. Versions at the new lock; push only if something got newer and nothing older.
-    let after = match eval_all(state, dir, software).await {
+    let after = match eval_all(state, repo, dir, software).await {
         Ok(versions) => versions,
         Err(outcome) => return (outcome, None),
     };
-    let comparison = compare(state.hosts(), &before, &after, software);
+    let comparison = compare(&repo.hosts, &before, &after, software);
     if comparison.downgrade {
         return (UpdateOutcome::NoChange, Some(("note", "downgrade")));
     }
@@ -240,7 +252,7 @@ async fn attempt(
     }
     // 6. Commit flake.lock and push, fast-forward from `base` only.
     let message = commit_message(input, &comparison.changes);
-    let outcome = match state.mirror.push_lock(dir, channel, &base, &message).await {
+    let outcome = match repo.mirror.push_lock(dir, channel, &base, &message).await {
         Ok(commit) => UpdateOutcome::Pushed {
             commit,
             changes: comparison.changes,
@@ -261,7 +273,11 @@ async fn attempt(
         // the audit. A failed publish records nothing, so the next prebuild (or apply) of the
         // commit builds it again (already on the builder store) and publishes it.
         let names: Vec<String> = built.keys().cloned().collect();
-        match state.builds.record_built(state, commit, built).await {
+        match state
+            .builds
+            .record_built_for(state, repo, commit, built)
+            .await
+        {
             Ok(result)
                 if names
                     .iter()
@@ -279,14 +295,15 @@ async fn attempt(
     (outcome, extra)
 }
 
-/// Tracked versions (only `software`) of every host; the first failing host stops it.
+/// Tracked versions (only `software`) of every host of `repo`; the first failing host stops it.
 async fn eval_all(
     state: &AppState,
+    repo: &Repo,
     dir: &Path,
     software: &[String],
 ) -> Result<BTreeMap<String, Versions>, UpdateOutcome> {
     let mut all = BTreeMap::new();
-    for host in state.hosts() {
+    for host in &repo.hosts {
         match state.nix.eval_versions(dir, host).await {
             Ok(mut versions) => {
                 versions.retain(|name, _| software.contains(name));

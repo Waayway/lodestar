@@ -7,12 +7,13 @@ use sea_orm::TransactionTrait;
 use serde_json::json;
 
 use super::error::{ApiError, internal};
-use crate::builds::{build_channel, known_failures, skips_gate};
+use crate::builds::{build_channel_for, known_failures, skips_gate};
 use crate::clock::now;
 use crate::config::ManagedHost;
 use crate::db;
 use crate::poller::agent_base;
-use crate::state::{AppState, host_view};
+use crate::repos::ChannelKey;
+use crate::state::{AppState, host_view, repo_for_host};
 
 pub(super) fn find_host<'a>(state: &'a AppState, name: &str) -> Result<&'a ManagedHost, ApiError> {
     state
@@ -28,15 +29,6 @@ pub(super) async fn fetch_mirror(state: &AppState) -> Result<(), ApiError> {
         ApiError(
             StatusCode::BAD_GATEWAY,
             format!("mirror fetch failed: {error:#}"),
-        )
-    })
-}
-
-async fn channel_head(state: &AppState, channel: &str) -> Result<String, ApiError> {
-    state.mirror.head(channel).await.ok_or_else(|| {
-        ApiError(
-            StatusCode::CONFLICT,
-            format!("channel {channel} has no head in the mirror"),
         )
     })
 }
@@ -129,12 +121,13 @@ pub(super) async fn send_apply(
 /// it was built); one more check without a build follows the last round.
 const GATE_ROUNDS: usize = 3;
 
-/// Fetches the mirror, resolves `channel`'s head and records a new desired apply of it for
-/// each host, once the head's build for the channel is done and good (the build gate; refused
-/// with 409 otherwise, recording nothing). Applies of darwin hosts only skip the gate. Records
-/// under the action lock, so of two overlapping presses the later one always records the newer
-/// head; a build is waited for outside it, then the head is resolved again. Returns the commit
-/// and the new apply ids.
+/// Fetches the mirror of the apply's repo (design 4.6: the repo of the first host, which for a
+/// channel apply is the repo of the named channel), resolves `channel`'s head there and records
+/// a new desired apply of it for each host, once the head's build for the channel is done and
+/// good (the build gate; refused with 409 otherwise, recording nothing). Applies of darwin
+/// hosts only skip the gate. Records under that repo's action lock, so of two overlapping
+/// presses the later one always records the newer head; a build is waited for outside it, then
+/// the head is resolved again. Returns the commit and the new apply ids.
 pub(super) async fn request_applies(
     state: &AppState,
     actor: &str,
@@ -147,13 +140,26 @@ pub(super) async fn request_applies(
         _ => None,
     };
     let gated = !skips_gate(hosts);
+    let repo = repo_for_host(state, &hosts[0].name).await;
+    let key = ChannelKey::new(repo.name.clone(), channel.to_string());
     for round in 0..=GATE_ROUNDS {
         let commit = {
-            let _action = state.actions.lock().await;
-            fetch_mirror(state).await?;
-            let commit = channel_head(state, channel).await?;
+            let _action = repo.action_lock.lock().await;
+            repo.mirror.fetch().await.map_err(|error| {
+                eprintln!("lodestar-server: api: mirror fetch: {error:#}");
+                ApiError(
+                    StatusCode::BAD_GATEWAY,
+                    format!("mirror fetch failed: {error:#}"),
+                )
+            })?;
+            let commit = repo.mirror.head(channel).await.ok_or_else(|| {
+                ApiError(
+                    StatusCode::CONFLICT,
+                    format!("channel {channel} has no head in the mirror"),
+                )
+            })?;
             let known = if gated {
-                known_failures(state, channel, &commit)
+                known_failures(state, &key, &commit)
             } else {
                 Some(Vec::new())
             };
@@ -182,7 +188,7 @@ pub(super) async fn request_applies(
                 None => commit,
             }
         };
-        gate_apply(state, actor, audit_host, channel, &commit).await?;
+        gate_apply(state, actor, audit_host, &key, &commit).await?;
     }
     unreachable!("the last round always returns")
 }
@@ -195,19 +201,19 @@ pub(super) async fn gate_apply(
     state: &AppState,
     actor: &str,
     host: Option<&str>,
-    channel: &str,
+    key: &ChannelKey,
     commit: &str,
 ) -> Result<(), ApiError> {
-    let outcome = match build_channel(state, channel, commit).await {
+    let outcome = match build_channel_for(state, key, commit).await {
         Ok(failed) if failed.is_empty() => {
-            if known_failures(state, channel, commit).is_some() {
+            if known_failures(state, key, commit).is_some() {
                 return Ok(());
             }
             Err(anyhow::anyhow!("result unreadable"))
         }
         outcome => outcome,
     };
-    Err(refuse(state, actor, host, channel, commit, outcome).await)
+    Err(refuse(state, actor, host, &key.channel, commit, outcome).await)
 }
 
 /// Audits `apply-refused` and returns the 409 for a failed build (`Ok(failed hosts)`) or a gate

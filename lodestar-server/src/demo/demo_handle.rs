@@ -66,6 +66,7 @@ impl DemoHandle {
         config.listen = self.addr;
         let new = server::start(
             config,
+            Vec::new(),
             self.hosts.clone(),
             self.links.clone(),
             self.online.clone(),

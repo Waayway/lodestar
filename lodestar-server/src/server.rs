@@ -2,7 +2,6 @@
 //! mirror, poller, the dashboard listener and, when configured, the router entrance.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -11,8 +10,9 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::auth::AuthState;
-use crate::config::{Link, ManagedHost, ServerConfig};
+use crate::config::{Link, ManagedHost, RepoConfig, ServerConfig};
 use crate::mirror::Mirror;
+use crate::repos::Repos;
 use crate::state::AppState;
 use crate::tailscale::OnlineProvider;
 use crate::{api, db, poller};
@@ -101,39 +101,15 @@ async fn bind(address: SocketAddr) -> anyhow::Result<(TcpListener, SocketAddr)> 
 }
 
 /// Starts the server and returns once it is listening on `config.listen` (and on
-/// `config.proxy.listen` when set).
+/// `config.proxy.listen` when set). `repos` is the parsed `repos` config (design 3.1); empty
+/// means the legacy single-repo shape, read from `config`'s own repo fields as today.
 pub async fn start(
     config: ServerConfig,
+    repos: Vec<RepoConfig>,
     hosts: Vec<ManagedHost>,
     links: Vec<Link>,
     online: Arc<dyn OnlineProvider>,
     demo: bool,
-) -> anyhow::Result<ServerHandle> {
-    start_mirror(config, hosts, links, online, demo, None).await
-}
-
-/// Like `start`, but the mirror also gets a token-file credential helper for its git calls
-/// (design 3.2). `main.rs` is the only caller: it reads `fetch_token_file` from the first
-/// repo (`RepoConfig::read_all`, as PR 3 does for the other fields), since `ServerConfig`
-/// itself does not carry it (its struct literal is pinned by PR 1's tests).
-pub async fn start_with_fetch_token_file(
-    config: ServerConfig,
-    hosts: Vec<ManagedHost>,
-    links: Vec<Link>,
-    online: Arc<dyn OnlineProvider>,
-    demo: bool,
-    fetch_token_file: Option<PathBuf>,
-) -> anyhow::Result<ServerHandle> {
-    start_mirror(config, hosts, links, online, demo, fetch_token_file).await
-}
-
-async fn start_mirror(
-    config: ServerConfig,
-    hosts: Vec<ManagedHost>,
-    links: Vec<Link>,
-    online: Arc<dyn OnlineProvider>,
-    demo: bool,
-    fetch_token_file: Option<PathBuf>,
 ) -> anyhow::Result<ServerHandle> {
     config.check_listen()?;
     config.check_allowed_hosts()?;
@@ -141,16 +117,19 @@ async fn start_mirror(
     config.check_updates()?;
     config.builds.check()?;
     let connection = db::connect(&config.state_dir).await?;
-    let mut mirror = Mirror::open_or_init(&config).await?;
-    if let Some(path) = fetch_token_file {
-        mirror = mirror.with_fetch_token_file(path);
-    }
-    let mirror = Arc::new(mirror);
+    let repos = if repos.is_empty() {
+        let mirror = Arc::new(Mirror::open_or_init(&config).await?);
+        Repos::single(mirror, hosts.clone())
+    } else {
+        Repos::from_configs(&repos, &config.state_dir).await?
+    };
+    let mirror = repos.default_repo().mirror.clone();
     let listen = config.listen;
     let proxy = config.proxy.clone();
     let metrics = config.metrics.clone();
     let mut state = AppState::new(Arc::new(config), connection, mirror, online, hosts)?;
-    state.builds.clear_stale_work(&state.mirror).await;
+    state.repos = repos;
+    state.builds.clear_stale_work_all(&state.repos).await;
     state.links = Arc::new(links);
     state.demo = demo;
     if let Some(proxy) = &proxy {

@@ -7,11 +7,12 @@ use sea_orm::TransactionTrait;
 use serde_json::json;
 
 use super::error::{ApiError, internal};
-use crate::builds::{build_channel, known_failures, skips_gate};
+use crate::builds::{build_channel_for, known_failures, skips_gate};
 use crate::clock::now;
 use crate::config::ManagedHost;
 use crate::db;
 use crate::poller::agent_base;
+use crate::repos::ChannelKey;
 use crate::state::{AppState, host_view, repo_for_host};
 
 pub(super) fn find_host<'a>(state: &'a AppState, name: &str) -> Result<&'a ManagedHost, ApiError> {
@@ -140,6 +141,7 @@ pub(super) async fn request_applies(
     };
     let gated = !skips_gate(hosts);
     let repo = repo_for_host(state, &hosts[0].name).await;
+    let key = ChannelKey::new(repo.name.clone(), channel.to_string());
     for round in 0..=GATE_ROUNDS {
         let commit = {
             let _action = repo.action_lock.lock().await;
@@ -157,7 +159,7 @@ pub(super) async fn request_applies(
                 )
             })?;
             let known = if gated {
-                known_failures(state, channel, &commit)
+                known_failures(state, &key, &commit)
             } else {
                 Some(Vec::new())
             };
@@ -186,7 +188,7 @@ pub(super) async fn request_applies(
                 None => commit,
             }
         };
-        gate_apply(state, actor, audit_host, channel, &commit).await?;
+        gate_apply(state, actor, audit_host, &key, &commit).await?;
     }
     unreachable!("the last round always returns")
 }
@@ -199,19 +201,19 @@ pub(super) async fn gate_apply(
     state: &AppState,
     actor: &str,
     host: Option<&str>,
-    channel: &str,
+    key: &ChannelKey,
     commit: &str,
 ) -> Result<(), ApiError> {
-    let outcome = match build_channel(state, channel, commit).await {
+    let outcome = match build_channel_for(state, key, commit).await {
         Ok(failed) if failed.is_empty() => {
-            if known_failures(state, channel, commit).is_some() {
+            if known_failures(state, key, commit).is_some() {
                 return Ok(());
             }
             Err(anyhow::anyhow!("result unreadable"))
         }
         outcome => outcome,
     };
-    Err(refuse(state, actor, host, channel, commit, outcome).await)
+    Err(refuse(state, actor, host, &key.channel, commit, outcome).await)
 }
 
 /// Audits `apply-refused` and returns the 409 for a failed build (`Ok(failed hosts)`) or a gate

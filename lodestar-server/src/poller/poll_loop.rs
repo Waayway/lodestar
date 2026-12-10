@@ -9,11 +9,18 @@ use crate::builds::prebuild_new_heads;
 use crate::state::{AppState, channels};
 
 /// Fetches every configured repo's mirror concurrently (design 5): one repo's fetch failing is
-/// logged and does not stop or delay the others.
+/// logged and does not stop or delay the others. Records each repo's outcome
+/// (`lodestar_repo_fetch_ok`).
 pub async fn fetch_all_repos(state: &AppState) {
+    use std::sync::atomic::Ordering;
+
     futures::future::join_all(state.repos.iter().map(|repo| async move {
-        if let Err(error) = repo.mirror.fetch().await {
-            eprintln!("lodestar-server: mirror fetch ({}): {error:#}", repo.name);
+        match repo.mirror.fetch().await {
+            Ok(()) => repo.fetch_ok.store(true, Ordering::Relaxed),
+            Err(error) => {
+                eprintln!("lodestar-server: mirror fetch ({}): {error:#}", repo.name);
+                repo.fetch_ok.store(false, Ordering::Relaxed);
+            }
         }
     }))
     .await;

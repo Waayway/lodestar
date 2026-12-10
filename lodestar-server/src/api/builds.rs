@@ -10,10 +10,11 @@ use serde_json::{Value, json};
 
 use super::error::{ApiError, internal};
 use crate::access::Actor;
-use crate::builds::{BuildResult, spawn_prebuild};
+use crate::builds::{BuildResult, spawn_prebuild_for};
 use crate::clock::now;
 use crate::db;
-use crate::state::{AppState, channels};
+use crate::repos::ChannelKey;
+use crate::state::{AppState, channel_repo, channels};
 
 /// Every channel with the build state of its head.
 pub(super) async fn get_builds(State(state): State<AppState>) -> Json<Vec<ChannelView>> {
@@ -51,7 +52,8 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
         .collect();
     let mut head_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for channel in channels {
-        if let Some(head) = state.mirror.head(channel).await {
+        let repo = channel_repo(&state, channel);
+        if let Some(head) = repo.mirror.head(channel).await {
             head_of.entry(head).or_default().push(channel.to_string());
         }
     }
@@ -132,8 +134,10 @@ pub(super) async fn retry_build(
             .map(|host| host.channel.as_str())
             .collect();
         for channel in names {
-            if state.mirror.head(channel).await.as_deref() == Some(commit.as_str()) {
-                spawn_prebuild(&state, channel, &commit);
+            let repo = channel_repo(&state, channel);
+            if repo.mirror.head(channel).await.as_deref() == Some(commit.as_str()) {
+                let key = ChannelKey::new(repo.name.clone(), channel.to_string());
+                spawn_prebuild_for(&state, &key, &commit);
             }
         }
     }

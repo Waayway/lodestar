@@ -192,9 +192,17 @@ nix-darwin only:
 |---|---|---|
 | `enable` | `false` | |
 | `hosts` | `{}` | `attrsOf { channel; os; system; user; nodeId; dnsName; }`, usually `lodestar.lib.hostsFrom { ... }`; every host needs `nodeId` (stable Tailscale node ID) or `dnsName` (full MagicDNS name), see "Host identity" in `docs/operations.md` |
-| `repoUrl` | (required) | mirrored read-only |
+| `repoUrl` | `null` | mirrored read-only; required unless `repos` is set (mutually exclusive with it) |
 | `pushUrl` | `null` | where promote pushes; required unless `promote = null` |
 | `deployKeyFile` | `null` | SSH key with write access to `pushUrl`, readable by `lodestar-server` (outside the store, e.g. opnix or sops-nix) |
+| `repos.<name>.url` | (required) | this repo's `repoUrl`; `repos.<name>` is `[a-z][a-z0-9-]{0,31}` |
+| `repos.<name>.pushUrl` | `null` | this repo's `pushUrl` |
+| `repos.<name>.deployKeyFile` | `null` | this repo's `deployKeyFile` |
+| `repos.<name>.fetchTokenFile` | `null` | read-only token for an `https://` `url` (owned and created by the consumer, e.g. a second opnix secret of the same item as the deploy key; owner `lodestar-server`, mode 0400; re-read on every fetch) |
+| `repos.<name>.promote` | `{ from = "unstable"; to = "stable"; }` | this repo's `promote` |
+| `repos.<name>.hosts` | `{}` | this repo's `hosts`; exactly one of this or `hostsFromFlake` is required |
+| `repos.<name>.hostsFromFlake` | `false` | read this repo's own flake output (`hostsAttr`) at each channel head instead of `hosts` |
+| `repos.<name>.hostsAttr` | `"lodestar.hosts"` | dotted flake output read while `hostsFromFlake` is true |
 | `listenAddress` | (required) | this host's Tailscale IP; anything else is refused |
 | `listenPort` | `8080` | opened on `tailscale0` |
 | `allowedHostnames` | `[ networking.hostName ]` | names the dashboard answers to besides `listenAddress` (add the MagicDNS FQDN, and the name agents use as `managerHost`); any other `Host` is refused |
@@ -209,6 +217,7 @@ nix-darwin only:
 | `updates.channel` | `"unstable"` | channel the updater pushes `flake.lock` bumps to; must not be the promote target (`stable` when `promote = null`) |
 | `updates.intervalSecs` | `86400` | seconds between updater runs, counted from the last finished run |
 | `updates.upstreamIntervalSecs` | `21600` | seconds between upstream release checks |
+| `updates.repo` | `null` | which `repos.<name>` the updater pushes to; required with several repos while `updates.software` tracks something, optional with one repo |
 | `metrics.address` | `null` | address of the Prometheus `/metrics` listener; null runs none. Not opened in the firewall: open it to your scraper yourself |
 | `metrics.port` | `9466` | |
 | `builds.enable` | `false` | the build gate: every Linux host's system is built once on the builder and published to its cache before any agent may apply the commit (`docs/operations.md` "Build gate"); off, applies never wait |

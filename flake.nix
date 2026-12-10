@@ -282,6 +282,11 @@
                 inherit pkgs lib;
                 nixosModule = self.nixosModules.server;
               };
+              # `services.lodestar-server.repos.<name>` (design 3.3): evaluation only.
+              multirepo-config = import ./nix/tests/multirepo-config.nix {
+                inherit pkgs lib;
+                nixosModule = self.nixosModules.server;
+              };
               # The cache host's prune and publish scripts against a fixture directory.
               cache-prune = import ./nix/tests/cache-prune.nix { inherit pkgs; };
               links-from = import ./nix/tests/links-from.nix {

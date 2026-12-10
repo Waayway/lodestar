@@ -44,7 +44,8 @@ let
   # The messages of failed `assertions` (NixOS module assertions are collected, not thrown,
   # until `system.build.toplevel` is forced; this is the same introspection `flake.nix`'s own
   # `firewallCheck` uses to read a failure without building anything).
-  failedAssertions = system: map (a: a.message) (lib.filter (a: !a.assertion) system.config.assertions);
+  failedAssertions =
+    system: map (a: a.message) (lib.filter (a: !a.assertion) system.config.assertions);
 
   configGolden = builtins.readFile ./fixtures/server-config-golden.json;
 
@@ -117,6 +118,7 @@ let
     repos.servers = {
       url = "https://example.com/servers.git";
       hostsFromFlake = true;
+      promote = null;
     };
   };
 
@@ -126,6 +128,7 @@ let
       url = "git://example.com/servers.git";
       fetchTokenFile = "/run/secrets/servers-token";
       hostsFromFlake = true;
+      promote = null;
     };
   };
   tokenOverHttpGoodTwin = mkSystem {
@@ -133,6 +136,7 @@ let
       url = "https://example.com/servers.git";
       fetchTokenFile = "/run/secrets/servers-token";
       hostsFromFlake = true;
+      promote = null;
     };
   };
 
@@ -147,6 +151,7 @@ let
     repos."servers-1" = {
       url = "https://example.com/servers.git";
       hostsFromFlake = true;
+      promote = null;
     };
   };
 
@@ -175,44 +180,52 @@ let
     };
   };
   secretsConfig = builtins.fromJSON (etcText twoReposWithSecrets "lodestar-server/config.json");
-  secretsReadablePaths = lib.concatMap (r: lib.filter (p: p != null) [ r.deploy_key_file r.fetch_token_file ]) secretsConfig.repos;
+  secretsReadablePaths = lib.concatMap (
+    r:
+    lib.filter (p: p != null) [
+      r.deploy_key_file
+      r.fetch_token_file
+    ]
+  ) secretsConfig.repos;
   secretsServiceConfig = twoReposWithSecrets.config.systemd.services.lodestar-server.serviceConfig;
 
   checks = [
     {
-      ok = oneRepoConfig.repos == [
-        {
-          name = "servers";
-          url = "https://example.com/servers.git";
-          push_url = "git@example.com:servers.git";
-          deploy_key_file = null;
-          fetch_token_file = "/run/secrets/servers-token";
-          promote = {
-            from = "unstable";
-            to = "stable";
-          };
-          hosts = {
-            kind = "file";
-            path = "/etc/lodestar-server/hosts-servers.json";
-          };
-        }
-      ];
+      ok =
+        oneRepoConfig.repos == [
+          {
+            name = "servers";
+            url = "https://example.com/servers.git";
+            push_url = "git@example.com:servers.git";
+            deploy_key_file = null;
+            fetch_token_file = "/run/secrets/servers-token";
+            promote = {
+              from = "unstable";
+              to = "stable";
+            };
+            hosts = {
+              kind = "file";
+              path = "/etc/lodestar-server/hosts-servers.json";
+            };
+          }
+        ];
       what = "one repo via `repos` renders the array the Rust side reads";
     }
     {
-      ok = oneRepoHosts == [
-        {
-          name = "desktop";
-          channel = "unstable";
-          os = "linux";
-          system = "x86_64-linux";
-          user = "alice";
-          node_id = null;
-          dns_name = null;
-          role = null;
-          location = null;
-        }
-      ];
+      ok =
+        oneRepoHosts == [
+          {
+            name = "desktop";
+            channel = "unstable";
+            os = "linux";
+            system = "x86_64-linux";
+            user = "alice";
+            node_id = null;
+            dns_name = null;
+            role = null;
+            location = null;
+          }
+        ];
       what = "a file-sourced repo's hosts render to /etc/lodestar-server/hosts-<name>.json";
     }
     {
@@ -220,10 +233,11 @@ let
       what = "`repo_url` is absent once `repos` is used (the Rust side would otherwise refuse both)";
     }
     {
-      ok = twoReposNames == [
-        "servers"
-        "workstations"
-      ];
+      ok =
+        twoReposNames == [
+          "servers"
+          "workstations"
+        ];
       what = "two repos declared as workstations-then-servers still render in attribute-name order";
     }
     {

@@ -15,6 +15,11 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// The 404 for a `{repo}` path segment naming a repo that is not configured.
+pub(super) fn unknown_repo(name: &str) -> ApiError {
+    ApiError(StatusCode::NOT_FOUND, format!("unknown repo {name}"))
+}
+
 /// Logs the full error chain (with a short id to find it by) and turns it into a 500 answer
 /// that carries only that id. `anyhow`'s `{:#}` context chain can include SQL text, absolute
 /// state-directory paths and SeaORM internals, none of which belongs in a response any

@@ -50,6 +50,21 @@ impl Repos {
             )
             .await
             .with_context(|| format!("opening the mirror of repo {:?}", config.name))?;
+            let mirror = match &config.fetch_token_file {
+                // The first fetch in `open_or_init_at` ran without the token (a private repo
+                // answers 401 and that is not fatal there): fetch again now that it is set.
+                Some(token_file) => {
+                    let mirror = mirror.with_fetch_token_file(token_file.clone());
+                    if let Err(error) = mirror.fetch().await {
+                        eprintln!(
+                            "lodestar-server: repo {:?}: initial token fetch failed: {error:#}",
+                            config.name
+                        );
+                    }
+                    mirror
+                }
+                None => mirror,
+            };
             let hosts = load_hosts_source(&config.hosts)
                 .with_context(|| format!("loading the hosts of repo {:?}", config.name))?;
             repos.push(Repo::new(

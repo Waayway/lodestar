@@ -1,16 +1,14 @@
 //! Loading a repo's host list from its `hosts` source (design 3.1).
 
-use anyhow::bail;
-
 use crate::config::{HostsSource, ManagedHost, RepoConfig, load_hosts};
 
-/// `{kind: file}` is read today; `{kind: flake}` is runtime host discovery (PR 7).
+/// `{kind: file}` is read today; `{kind: flake}` has no hosts until the first evaluation
+/// (design 4: an empty list here, not an error, so the server still starts and fetches the
+/// mirror before anything can be evaluated - `repos::hosts_eval::refresh_hosts` fills it in).
 pub fn load_hosts_source(source: &HostsSource) -> anyhow::Result<Vec<ManagedHost>> {
     match source {
         HostsSource::File { path } => load_hosts(path),
-        HostsSource::Flake { .. } => {
-            bail!("reading hosts from a flake is not implemented yet")
-        }
+        HostsSource::Flake { .. } => Ok(Vec::new()),
     }
 }
 

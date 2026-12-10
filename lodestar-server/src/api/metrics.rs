@@ -45,7 +45,7 @@ pub async fn get_metrics(State(state): State<AppState>) -> Response {
                 name: repo.name.clone(),
                 fetch_ok: repo.fetch_ok.load(Ordering::Relaxed),
                 hosts_ok: true,
-                hosts: repo.hosts.len(),
+                hosts: repo.hosts().len(),
             })
             .collect();
         body.push_str(&render_repo_families(&repos));

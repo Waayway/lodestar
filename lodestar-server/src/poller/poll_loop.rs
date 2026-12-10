@@ -6,7 +6,22 @@ use tokio::time::MissedTickBehavior;
 use super::host_poll::poll_once;
 use super::service_check::{CHECK_INTERVAL, Probers, check_round};
 use crate::builds::prebuild_new_heads;
+use crate::repos::{HOSTS_EVAL_TIMEOUT, refresh_hosts};
 use crate::state::{AppState, channels};
+
+/// Calls `refresh_hosts` for every configured repo concurrently, after a mirror fetch (design
+/// 5); a no-op for a `{kind: file}` repo.
+async fn refresh_all_repo_hosts(state: &AppState) {
+    futures::future::join_all(state.repos.iter().map(|repo| {
+        refresh_hosts(
+            repo,
+            state.nix.as_ref(),
+            &state.config.state_dir,
+            HOSTS_EVAL_TIMEOUT,
+        )
+    }))
+    .await;
+}
 
 /// Fetches every configured repo's mirror concurrently (design 5): one repo's fetch failing is
 /// logged and does not stop or delay the others. Records each repo's outcome
@@ -40,6 +55,7 @@ pub fn spawn(state: AppState) -> Vec<tokio::task::JoinHandle<()>> {
         loop {
             tick.tick().await;
             fetch_all_repos(&mirror_state).await;
+            refresh_all_repo_hosts(&mirror_state).await;
             prebuild_new_heads(&mirror_state).await;
             mirror_state.broadcast(WsMessage::ChannelsUpdated(channels(&mirror_state).await));
         }

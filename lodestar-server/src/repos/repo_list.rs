@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 
-use crate::config::{ManagedHost, RepoConfig};
+use crate::config::{HostsSource, ManagedHost, RepoConfig};
 use crate::mirror::Mirror;
 
 use super::repo::Repo;
@@ -19,10 +19,19 @@ pub struct Repos {
 }
 
 impl Repos {
-    /// Today's single config, read as the one repo `default`.
+    /// Today's single config, read as the one repo `default`. Its `hosts` is already loaded
+    /// (from a file or a caller-built merge): this repo's `hosts_source` is irrelevant, since
+    /// nothing ever re-evaluates it.
     pub fn single(mirror: Arc<Mirror>, hosts: Vec<ManagedHost>) -> Self {
         Self {
-            repos: vec![Repo::new(DEFAULT_REPO_NAME, mirror, hosts)],
+            repos: vec![Repo::new(
+                DEFAULT_REPO_NAME,
+                mirror,
+                HostsSource::File {
+                    path: PathBuf::new(),
+                },
+                hosts,
+            )],
         }
     }
 
@@ -58,7 +67,12 @@ impl Repos {
             };
             let hosts = load_hosts_source(&config.hosts)
                 .with_context(|| format!("loading the hosts of repo {:?}", config.name))?;
-            repos.push(Repo::new(config.name.clone(), Arc::new(mirror), hosts));
+            repos.push(Repo::new(
+                config.name.clone(),
+                Arc::new(mirror),
+                config.hosts.clone(),
+                hosts,
+            ));
         }
         Ok(Repos { repos })
     }
@@ -81,7 +95,7 @@ impl Repos {
         self.repos
             .iter()
             .filter(|repo| {
-                repo.hosts
+                repo.hosts()
                     .iter()
                     .any(|managed| managed.name.eq_ignore_ascii_case(host))
             })

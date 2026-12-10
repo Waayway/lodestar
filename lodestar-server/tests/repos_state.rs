@@ -158,9 +158,10 @@ async fn repos_open_at_their_d5_mirror_paths_in_config_order() {
     assert!(state_dir.join("mirrors/extra.git/HEAD").exists());
 }
 
-/// `{kind: flake}` is runtime host discovery (PR 7): reading it fails clearly in the meantime.
+/// `{kind: flake}` is runtime host discovery (PR 7): a repo has no hosts until the first
+/// evaluation (which needs a mirror and a commit, not just this config), not an error.
 #[tokio::test]
-async fn a_flake_hosts_source_is_not_implemented_yet() {
+async fn a_flake_hosts_source_has_no_hosts_before_the_first_eval() {
     let config = repo_config(
         "default",
         "unused",
@@ -168,11 +169,8 @@ async fn a_flake_hosts_source_is_not_implemented_yet() {
             attr: "lodestar.hosts".into(),
         },
     );
-    let error = load_all_hosts(&[config]).unwrap_err();
-    assert!(
-        format!("{error:#}").contains("not implemented yet"),
-        "{error:#}"
-    );
+    let hosts = load_all_hosts(&[config]).unwrap();
+    assert!(hosts.is_empty(), "{hosts:?}");
 }
 
 /// `load_all_hosts` merges every repo's host list, in config order.

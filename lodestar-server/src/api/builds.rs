@@ -45,11 +45,8 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
             cached_for.entry(commit).or_default().push(channel.clone());
         }
     }
-    let channels: BTreeSet<&str> = state
-        .hosts()
-        .iter()
-        .map(|host| host.channel.as_str())
-        .collect();
+    let hosts = state.hosts();
+    let channels: BTreeSet<&str> = hosts.iter().map(|host| host.channel.as_str()).collect();
     let mut head_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for channel in channels {
         let repo = channel_repo(&state, channel);
@@ -128,11 +125,8 @@ pub(super) async fn retry_build(
         eprintln!("lodestar-server: api: auditing build retry: {error:#}");
     }
     if !hosts.is_empty() {
-        let names: BTreeSet<&str> = state
-            .hosts()
-            .iter()
-            .map(|host| host.channel.as_str())
-            .collect();
+        let all_hosts = state.hosts();
+        let names: BTreeSet<&str> = all_hosts.iter().map(|host| host.channel.as_str()).collect();
         for channel in names {
             let repo = channel_repo(&state, channel);
             if repo.mirror.head(channel).await.as_deref() == Some(commit.as_str()) {

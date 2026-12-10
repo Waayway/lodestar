@@ -18,18 +18,15 @@ pub(crate) fn channel_repo<'a>(state: &'a AppState, channel: &str) -> &'a Repo {
     state
         .repos
         .iter()
-        .find(|repo| repo.hosts.iter().any(|host| host.channel == channel))
+        .find(|repo| repo.hosts().iter().any(|host| host.channel == channel))
         .unwrap_or_else(|| state.repos.default_repo())
 }
 
 /// One view per channel used by a managed host, sorted by name; the head comes from the
 /// channel's own repo mirror (design 5).
 pub async fn channels(state: &AppState) -> Vec<ChannelView> {
-    let names: BTreeSet<&str> = state
-        .hosts()
-        .iter()
-        .map(|host| host.channel.as_str())
-        .collect();
+    let hosts = state.hosts();
+    let names: BTreeSet<&str> = hosts.iter().map(|host| host.channel.as_str()).collect();
     join_all(names.into_iter().map(|name| async move {
         let repo = channel_repo(state, name);
         let head = repo.mirror.head(name).await;

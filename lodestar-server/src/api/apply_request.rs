@@ -15,11 +15,12 @@ use crate::poller::agent_base;
 use crate::repos::ChannelKey;
 use crate::state::{AppState, host_view, repo_for_host};
 
-pub(super) fn find_host<'a>(state: &'a AppState, name: &str) -> Result<&'a ManagedHost, ApiError> {
+pub(super) fn find_host(state: &AppState, name: &str) -> Result<ManagedHost, ApiError> {
     state
         .hosts()
         .iter()
         .find(|host| host.name.eq_ignore_ascii_case(name))
+        .cloned()
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("unknown host {name}")))
 }
 

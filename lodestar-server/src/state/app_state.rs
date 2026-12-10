@@ -141,8 +141,21 @@ impl AppState {
         let _ = self.tx.send(message);
     }
 
-    /// The fleet's hosts: the single place hosts come from.
-    pub fn hosts(&self) -> &[ManagedHost] {
-        &self.hosts
+    /// The fleet's hosts: every configured repo's own (possibly runtime-evaluated, design 4)
+    /// list, merged in config order; a host more than one repo lists keeps the entry of the
+    /// first repo that lists it here (design 4.6/D3's "else first"). The single place hosts
+    /// come from, live - unlike the `hosts` field (the list `AppState::new` was given, kept
+    /// only to seed the single-repo case and the agent token check).
+    pub fn hosts(&self) -> Vec<ManagedHost> {
+        let mut seen = std::collections::HashSet::new();
+        let mut hosts = Vec::new();
+        for repo in self.repos.iter() {
+            for host in repo.hosts().iter() {
+                if seen.insert(host.name.to_lowercase()) {
+                    hosts.push(host.clone());
+                }
+            }
+        }
+        hosts
     }
 }

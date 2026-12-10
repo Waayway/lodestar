@@ -13,6 +13,7 @@ afterEach(cleanup);
 
 const channel = (name: string, head: string): ChannelView => ({
   name,
+  repo: "default",
   head,
   head_subject: `${name} commit`,
   build: null,
@@ -25,6 +26,7 @@ const snap = (): Snapshot => ({
     channel("stable", "b".repeat(40)),
     channel("testing", "c".repeat(40)),
   ],
+  repos: [],
   promote_candidate: "a".repeat(40),
   promote: { from: "unstable", to: "stable" },
   viewer: "alice@example.com",

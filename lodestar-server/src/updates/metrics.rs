@@ -56,8 +56,63 @@ fn typed_family(
     }
 }
 
+/// One configured repo, as the metrics report it (design 5's `lodestar_repo_*` families).
+pub struct RepoMetric {
+    pub name: String,
+    /// Whether its last mirror fetch succeeded (`lodestar_repo_fetch_ok`).
+    pub fetch_ok: bool,
+    /// Whether its host list loaded without error (`lodestar_repo_hosts_ok`); always true until
+    /// runtime host discovery (PR 7) can fail after start.
+    pub hosts_ok: bool,
+    /// How many hosts it lists (`lodestar_repo_hosts`).
+    pub hosts: usize,
+}
+
+/// The `lodestar_repo_*` families, one line per repo. Rendered only with several repos
+/// configured (the caller decides; with one repo these families must not appear at all, so the
+/// one-repo `/metrics` text stays byte-identical).
+pub fn render_repo_families(repos: &[RepoMetric]) -> String {
+    let mut fetch_ok = Vec::new();
+    let mut hosts_ok = Vec::new();
+    let mut hosts = Vec::new();
+    for repo in repos {
+        let name = escape(&repo.name);
+        fetch_ok.push((
+            format!(r#"repo="{name}""#),
+            if repo.fetch_ok { "1" } else { "0" }.to_string(),
+        ));
+        hosts_ok.push((
+            format!(r#"repo="{name}""#),
+            if repo.hosts_ok { "1" } else { "0" }.to_string(),
+        ));
+        hosts.push((format!(r#"repo="{name}""#), repo.hosts.to_string()));
+    }
+    let mut out = String::new();
+    family(
+        &mut out,
+        "lodestar_repo_fetch_ok",
+        "1 when a repo's last mirror fetch succeeded, 0 when it failed.",
+        fetch_ok,
+    );
+    family(
+        &mut out,
+        "lodestar_repo_hosts_ok",
+        "1 when a repo's host list loaded without error, 0 when it failed.",
+        hosts_ok,
+    );
+    family(
+        &mut out,
+        "lodestar_repo_hosts",
+        "How many hosts a repo lists.",
+        hosts,
+    );
+    out
+}
+
 /// The metrics in Prometheus text format (version 0.0.4): families in a fixed order, lines
-/// sorted by labels.
+/// sorted by labels. `input.builds`' keys are either a bare channel name (one repo configured)
+/// or `"<repo>:<channel>"` (several): the latter renders a `repo` label too, so the one-repo
+/// text is unchanged either way.
 pub fn render(input: &MetricsInput) -> String {
     let mut running_info = Vec::new();
     let mut up_to_date = Vec::new();
@@ -167,18 +222,31 @@ pub fn render(input: &MetricsInput) -> String {
     let mut build_result = Vec::new();
     let mut build_timestamp = Vec::new();
     let mut build_duration = Vec::new();
-    for (channel, build) in &input.builds {
+    for (key, build) in &input.builds {
+        // `build_metrics` only ever produces a `repo:channel` key when several repos are
+        // configured (D4's own bare-for-"default" rule does not apply here); a bare key (today,
+        // or with exactly one repo) never contains ':' since neither repo nor channel names may.
+        let (repo_label, channel) = match key.split_once(':') {
+            Some((repo, channel)) => (format!(r#"repo="{}","#, escape(repo)), channel),
+            None => (String::new(), key.as_str()),
+        };
         let channel = escape(channel);
         build_result.push((
-            format!(r#"channel="{channel}",result="{}""#, escape(&build.result)),
+            format!(
+                r#"{repo_label}channel="{channel}",result="{}""#,
+                escape(&build.result)
+            ),
             "1".to_string(),
         ));
         build_timestamp.push((
-            format!(r#"channel="{channel}""#),
+            format!(r#"{repo_label}channel="{channel}""#),
             build.finished_at.to_string(),
         ));
         if let Some(seconds) = build.duration_seconds {
-            build_duration.push((format!(r#"channel="{channel}""#), seconds.to_string()));
+            build_duration.push((
+                format!(r#"{repo_label}channel="{channel}""#),
+                seconds.to_string(),
+            ));
         }
     }
     family(

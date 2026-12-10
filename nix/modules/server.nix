@@ -1,6 +1,8 @@
 # Runs lodestar-server (the dashboard and control plane) as its own user and writes its
 # JSON config to /etc/lodestar-server/config.json and the host list to
-# /etc/lodestar-server/hosts.json. NixOS only; exported as `nixosModules.server`.
+# /etc/lodestar-server/hosts.json (or, with `repos.<name>` for several repos, one
+# /etc/lodestar-server/hosts-<name>.json per statically-listed repo). NixOS only; exported
+# as `nixosModules.server`.
 { packagesFor }:
 {
   config,
@@ -51,6 +53,23 @@ let
   };
 
   linkType = import ../lib/linkType.nix { inherit lib; } { hostType = types.str; };
+
+  promoteType = types.submodule {
+    options = {
+      from = mkOption {
+        type = types.str;
+        description = "Channel whose head is promoted.";
+      };
+      to = mkOption {
+        type = types.str;
+        description = "Channel that is fast-forwarded.";
+      };
+    };
+  };
+  defaultPromote = {
+    from = "unstable";
+    to = "stable";
+  };
 
   hostType = types.submodule {
     options = {
@@ -104,6 +123,120 @@ let
       };
     };
   };
+
+  repoType = types.submodule {
+    options = {
+      url = mkOption {
+        type = types.str;
+        example = "https://github.com/alice/infra";
+        description = "Git URL the server mirrors (read-only) for this repo's channel heads and commit subjects.";
+      };
+      pushUrl = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "git@github.com:alice/infra.git";
+        description = "Git remote the server pushes this repo's promotions (and the updater, if it is `updates.repo`) to; required unless this repo's `promote` is null.";
+      };
+      deployKeyFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        description = ''
+          SSH key with write access to `pushUrl` (needed for promote); a path outside the
+          Nix store, readable by the `lodestar-server` user, from a secrets module such
+          as opnix (`services.onepassword-secrets.secrets.<name> = { reference = "op://…";
+          owner = "lodestar-server"; mode = "0400"; };` and
+          `deployKeyFile = config.services.onepassword-secrets.secretPaths.<name>;`) or
+          sops-nix (`config.sops.secrets.<name>.path`).
+        '';
+      };
+      fetchTokenFile = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "/run/opnix/lodestarGithubReadonly";
+        description = ''
+          Read-only token for an `https://` `url`; a path outside the Nix store, owned by
+          `lodestar-server` with mode 0400, created by the consumer (e.g. a second opnix
+          secret of the same item as `deployKeyFile`). This module neither creates nor
+          reads this file, and never adds `lodestar-server` to any group for it: the
+          server itself answers git's credential request from the file's content, and
+          re-reads it on every fetch, so a rotation needs no restart.
+        '';
+      };
+      promote = mkOption {
+        type = types.nullOr promoteType;
+        default = defaultPromote;
+        description = "Promote fast-forwards `to` to a commit of `from` in this repo; null disables promote for it.";
+      };
+      hosts = mkOption {
+        type = types.attrsOf hostType;
+        default = { };
+        description = ''
+          This repo's managed hosts, by host name, in the same shape as the top-level
+          `hosts` option; written to `/etc/lodestar-server/hosts-<name>.json`. Must be
+          empty while `hostsFromFlake` is true, and non-empty while it is false.
+        '';
+      };
+      hostsFromFlake = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          True: this repo's host list comes from its own flake (`hostsAttr`), evaluated
+          at each channel head at runtime (usually `lodestar.lib.hostsFrom { ... }`),
+          instead of the static `hosts`. Exactly one of `hostsFromFlake` or a non-empty
+          `hosts` is required.
+        '';
+      };
+      hostsAttr = mkOption {
+        type = types.str;
+        default = "lodestar.hosts";
+        description = "Dotted flake output read while `hostsFromFlake` is true.";
+      };
+    };
+  };
+
+  hasRepos = cfg.repos != { };
+
+  # The `repos` array as the Rust side reads it (`config/repo_config.rs`), in attribute-name
+  # order (design 3.3; also the order a contested host's tie is broken by).
+  repoEntries = lib.mapAttrsToList (name: r: {
+    inherit name;
+    inherit (r) url;
+    push_url = r.pushUrl;
+    deploy_key_file = r.deployKeyFile;
+    fetch_token_file = r.fetchTokenFile;
+    promote = if r.promote == null then null else { inherit (r.promote) from to; };
+    hosts =
+      if r.hostsFromFlake then
+        {
+          kind = "flake";
+          attr = r.hostsAttr;
+        }
+      else
+        {
+          kind = "file";
+          path = "/etc/lodestar-server/hosts-${name}.json";
+        };
+  }) cfg.repos;
+
+  # Static (non-flake) per-repo host lists, rendered like the legacy `hosts.json`.
+  repoHostsJson = lib.mapAttrs (
+    _: r:
+    builtins.toJSON (
+      lib.mapAttrsToList (name: h: {
+        inherit name;
+        inherit (h)
+          system
+          user
+          channel
+          os
+          role
+          location
+          ;
+        node_id = h.nodeId;
+        dns_name = h.dnsName;
+      }) r.hosts
+    )
+  ) (lib.filterAttrs (_: r: !r.hostsFromFlake) cfg.repos);
 in
 {
   options.services.lodestar-server = {
@@ -141,9 +274,32 @@ in
     };
 
     repoUrl = mkOption {
-      type = types.str;
+      type = types.nullOr types.str;
+      default = null;
       example = "https://github.com/alice/infra";
-      description = "Git URL the server mirrors (read-only) for channel heads and commit subjects.";
+      description = "Git URL the server mirrors (read-only) for channel heads and commit subjects; required unless `repos` is set (mutually exclusive with it).";
+    };
+
+    repos = mkOption {
+      type = types.attrsOf repoType;
+      default = { };
+      example = lib.literalExpression ''
+        {
+          servers.url = "https://github.com/alice/servers";
+          servers.hostsFromFlake = true;
+          workstations.url = "https://github.com/alice/workstations";
+          workstations.hostsFromFlake = true;
+        }
+      '';
+      description = ''
+        Several repos, by name (`[a-z][a-z0-9-]{0,31}`), each mirrored, built and
+        (optionally) promoted and pushed on its own. Mutually exclusive with `repoUrl`
+        (set one or the other); while this is set, the top-level `hosts` must be empty -
+        list each repo's hosts at `repos.<name>.hosts` or `repos.<name>.hostsFromFlake`
+        instead. Rendered into `config.json`'s `repos` array, and each static repo's
+        hosts into its own `/etc/lodestar-server/hosts-<name>.json`, in attribute-name
+        order (also the order that breaks a tie for a host two repos list).
+      '';
     };
 
     pushUrl = mkOption {
@@ -314,24 +470,8 @@ in
     };
 
     promote = mkOption {
-      type = types.nullOr (
-        types.submodule {
-          options = {
-            from = mkOption {
-              type = types.str;
-              description = "Channel whose head is promoted.";
-            };
-            to = mkOption {
-              type = types.str;
-              description = "Channel that is fast-forwarded.";
-            };
-          };
-        }
-      );
-      default = {
-        from = "unstable";
-        to = "stable";
-      };
+      type = types.nullOr promoteType;
+      default = defaultPromote;
       description = "Promote fast-forwards `to` to a commit of `from`; null disables promote.";
     };
 
@@ -360,6 +500,16 @@ in
         description = ''
           Software to track, by name (a key of the agents' `versions`). Empty turns the
           updater off.
+        '';
+      };
+      repo = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "servers";
+        description = ''
+          Which configured repo (a key of `repos`) the updater pushes `flake.lock` bumps
+          to; required while several repos are configured and `updates.software` tracks
+          something, optional with one repo (or `repoUrl`).
         '';
       };
     };
@@ -446,7 +596,9 @@ in
         }. With lodestar.lib.hostsFrom, pass `tailnet = \"<your>.ts.net\";` or set the agents' services.lodestar-agent.tailscale.nodeId.";
       }
       {
-        assertion = cfg.promote == null || cfg.pushUrl != null;
+        # Only meaningful for the old shape: with `repos` set, each repo's own `promote`
+        # and `pushUrl` are checked below instead.
+        assertion = hasRepos || cfg.promote == null || cfg.pushUrl != null;
         message = "services.lodestar-server.pushUrl must be set while promote is enabled (or set promote = null).";
       }
       {
@@ -490,7 +642,9 @@ in
         message = "services.lodestar-server.updates.channel = \"${cfg.updates.channel}\" is not a valid channel name.";
       }
       {
-        assertion = cfg.updates.channel != promoteTarget;
+        # Only meaningful for the old shape's single, implicit updater repo; with `repos`
+        # set the server itself checks `updates.channel` against `updates.repo`'s target.
+        assertion = hasRepos || cfg.updates.channel != promoteTarget;
         message = "services.lodestar-server.updates.channel must not be the promote target (${promoteTarget}).";
       }
       {
@@ -512,7 +666,41 @@ in
           || (cfg.builds.publishCommand != [ ] && lib.head cfg.builds.publishCommand != "");
         message = "services.lodestar-server.builds.publishCommand must not be empty while builds.enable is true.";
       }
+      {
+        # The server's own `RepoConfig::resolve`: both shapes together is refused there too.
+        assertion = cfg.repos == { } || cfg.repoUrl == null;
+        message = "services.lodestar-server: repoUrl and repos must not both be set (config must set either \"repo_url\" (one repo) or \"repos\" (several repos), not both).";
+      }
+      {
+        assertion = cfg.repos != { } || cfg.repoUrl != null;
+        message = "services.lodestar-server: either repoUrl (one repo) or repos (several repos) must be set.";
+      }
+      {
+        assertion = cfg.repos == { } || cfg.hosts == { };
+        message = "services.lodestar-server.hosts must be empty while repos is set: list each repo's hosts at repos.<name>.hosts or repos.<name>.hostsFromFlake instead.";
+      }
     ]
+    ++ lib.concatLists (
+      lib.mapAttrsToList (name: r: [
+        {
+          # The server's `is_valid_repo_name` (design D1).
+          assertion = builtins.match "[a-z][a-z0-9-]{0,31}" name != null;
+          message = "services.lodestar-server.repos.${name}: name \"${name}\" must match [a-z][a-z0-9-]{0,31}.";
+        }
+        {
+          assertion = r.fetchTokenFile == null || lib.hasPrefix "https://" r.url;
+          message = "services.lodestar-server.repos.${name}.fetchTokenFile needs an https:// url (repos.${name}.url = \"${r.url}\").";
+        }
+        {
+          assertion = r.hostsFromFlake != (r.hosts != { });
+          message = "services.lodestar-server.repos.${name}: exactly one of hostsFromFlake or a non-empty hosts is required.";
+        }
+        {
+          assertion = r.promote == null || r.pushUrl != null;
+          message = "services.lodestar-server.repos.${name}.pushUrl must be set while repos.${name}.promote is enabled (or set repos.${name}.promote = null).";
+        }
+      ]) cfg.repos
+    )
     ++ map (name: {
       assertion = cfg.agentTokenFiles ? ${name};
       message = "services.lodestar-server.agentTokenFiles.${name} must be set: the server authenticates to every agent with its token file.";
@@ -572,110 +760,126 @@ in
       )
     );
 
-    environment.etc."lodestar-server/hosts.json".text = builtins.toJSON (
-      lib.mapAttrsToList (name: h: {
-        inherit name;
-        inherit (h)
-          system
-          user
-          channel
-          os
-          role
-          location
-          ;
-        node_id = h.nodeId;
-        dns_name = h.dnsName;
-      }) cfg.hosts
-    );
-    environment.etc."lodestar-server/links.json".text = builtins.toJSON (
-      lib.mapAttrsToList (id: l: {
-        inherit id;
-        inherit (l)
-          title
-          url
-          group
-          description
-          icon
-          host
-          ;
-        check = {
-          inherit (l.check) enable url;
-          expect_status = l.check.expectStatus;
-          insecure_tls = l.check.insecureTls;
-        };
-      }) cfg.links
-    );
-    environment.etc."lodestar-server/config.json".text = builtins.toJSON (
-      {
-        listen = "${cfg.listenAddress}:${toString cfg.listenPort}";
-        agent_port = cfg.agentPort;
-        # Paths only: the tokens never enter the Nix store.
-        agent_token_files = cfg.agentTokenFiles;
-        hosts_file = "/etc/lodestar-server/hosts.json";
-        links_file = "/etc/lodestar-server/links.json";
-        repo_url = cfg.repoUrl;
-        # Only used by promote; without it nothing is ever pushed.
-        push_url = if cfg.pushUrl != null then cfg.pushUrl else cfg.repoUrl;
-        deploy_key_file = cfg.deployKeyFile;
-        state_dir = stateDir;
-        promote = if cfg.promote == null then null else { inherit (cfg.promote) from to; };
-        access =
-          if cfg.testing.disableAccess then
-            { kind = "disabled"; }
-          else
-            {
-              kind = "tailscale";
-              allowed_users = cfg.allowedUsers;
-              allowed_tags = cfg.allowedTags;
-            };
-        allowed_hosts = cfg.allowedHostnames;
-        online =
-          if cfg.testing.staticAddresses != null then
-            {
-              kind = "static";
-              addresses = cfg.testing.staticAddresses;
-            }
-          else
-            { kind = "tailscale"; };
-        tailscale_bin = lib.getExe' config.services.tailscale.package "tailscale";
-        nix_bin = "${config.nix.package}/bin/nix";
-        updates = {
-          inherit (cfg.updates) channel;
-          interval_secs = cfg.updates.intervalSecs;
-          upstream_interval_secs = cfg.updates.upstreamIntervalSecs;
-          software = lib.mapAttrs (_: sw: {
-            inherit (sw) input;
-            upstream = {
-              inherit (sw.upstream) github;
-            };
-          }) cfg.updates.software;
-        };
-      }
-      // {
-        builds = {
-          inherit (cfg.builds) enable store;
-          publish_command = cfg.builds.publishCommand;
-          timeout_secs = cfg.builds.timeoutSecs;
-        }
-        // lib.optionalAttrs (cfg.builds.sshKeyFile != null) { ssh_key_file = cfg.builds.sshKeyFile; };
-      }
-      // lib.optionalAttrs (cfg.metrics.address != null) { metrics.listen = metricsListen; }
-      // lib.optionalAttrs (cfg.testing.pollSecs != null) { poll_secs = cfg.testing.pollSecs; }
-      // lib.optionalAttrs proxyEnabled {
-        proxy = {
-          listen = proxySocket;
-          trusted_proxies = cfg.trustedProxies;
-          public_url = cfg.publicUrl;
-          oidc = {
-            inherit (cfg.oidc) issuer;
-            client_id = cfg.oidc.clientId;
-            client_secret_file = cfg.oidc.clientSecretFile;
-            reader_group = cfg.oidc.readerGroup;
-            admin_group = cfg.oidc.adminGroup;
+    environment.etc = {
+      "lodestar-server/hosts.json".text = builtins.toJSON (
+        lib.mapAttrsToList (name: h: {
+          inherit name;
+          inherit (h)
+            system
+            user
+            channel
+            os
+            role
+            location
+            ;
+          node_id = h.nodeId;
+          dns_name = h.dnsName;
+        }) cfg.hosts
+      );
+      "lodestar-server/links.json".text = builtins.toJSON (
+        lib.mapAttrsToList (id: l: {
+          inherit id;
+          inherit (l)
+            title
+            url
+            group
+            description
+            icon
+            host
+            ;
+          check = {
+            inherit (l.check) enable url;
+            expect_status = l.check.expectStatus;
+            insecure_tls = l.check.insecureTls;
           };
-        };
-      }
-    );
+        }) cfg.links
+      );
+      "lodestar-server/config.json".text = builtins.toJSON (
+        {
+          listen = "${cfg.listenAddress}:${toString cfg.listenPort}";
+          agent_port = cfg.agentPort;
+          # Paths only: the tokens never enter the Nix store.
+          agent_token_files = cfg.agentTokenFiles;
+          links_file = "/etc/lodestar-server/links.json";
+          state_dir = stateDir;
+          access =
+            if cfg.testing.disableAccess then
+              { kind = "disabled"; }
+            else
+              {
+                kind = "tailscale";
+                allowed_users = cfg.allowedUsers;
+                allowed_tags = cfg.allowedTags;
+              };
+          allowed_hosts = cfg.allowedHostnames;
+          online =
+            if cfg.testing.staticAddresses != null then
+              {
+                kind = "static";
+                addresses = cfg.testing.staticAddresses;
+              }
+            else
+              { kind = "tailscale"; };
+          tailscale_bin = lib.getExe' config.services.tailscale.package "tailscale";
+          nix_bin = "${config.nix.package}/bin/nix";
+          updates = {
+            inherit (cfg.updates) channel;
+            interval_secs = cfg.updates.intervalSecs;
+            upstream_interval_secs = cfg.updates.upstreamIntervalSecs;
+            software = lib.mapAttrs (_: sw: {
+              inherit (sw) input;
+              upstream = {
+                inherit (sw.upstream) github;
+              };
+            }) cfg.updates.software;
+          }
+          // lib.optionalAttrs (cfg.updates.repo != null) { repo = cfg.updates.repo; };
+        }
+        // (
+          if hasRepos then
+            { repos = repoEntries; }
+          else
+            {
+              hosts_file = "/etc/lodestar-server/hosts.json";
+              repo_url = cfg.repoUrl;
+              # Only used by promote; without it nothing is ever pushed.
+              push_url = if cfg.pushUrl != null then cfg.pushUrl else cfg.repoUrl;
+              deploy_key_file = cfg.deployKeyFile;
+              promote = if cfg.promote == null then null else { inherit (cfg.promote) from to; };
+            }
+        )
+        // {
+          builds = {
+            inherit (cfg.builds) enable store;
+            publish_command = cfg.builds.publishCommand;
+            timeout_secs = cfg.builds.timeoutSecs;
+          }
+          // lib.optionalAttrs (cfg.builds.sshKeyFile != null) { ssh_key_file = cfg.builds.sshKeyFile; };
+        }
+        // lib.optionalAttrs (cfg.metrics.address != null) { metrics.listen = metricsListen; }
+        // lib.optionalAttrs (cfg.testing.pollSecs != null) { poll_secs = cfg.testing.pollSecs; }
+        // lib.optionalAttrs proxyEnabled {
+          proxy = {
+            listen = proxySocket;
+            trusted_proxies = cfg.trustedProxies;
+            public_url = cfg.publicUrl;
+            oidc = {
+              inherit (cfg.oidc) issuer;
+              client_id = cfg.oidc.clientId;
+              client_secret_file = cfg.oidc.clientSecretFile;
+              reader_group = cfg.oidc.readerGroup;
+              admin_group = cfg.oidc.adminGroup;
+            };
+          };
+        }
+      );
+    }
+    // lib.mapAttrs' (name: hostsJson: {
+      name = "lodestar-server/hosts-${name}.json";
+      value = {
+        text = hostsJson;
+      };
+    }) repoHostsJson;
 
     systemd.services.lodestar-server = {
       description = "Lodestar server";
@@ -695,7 +899,10 @@ in
         config.environment.etc."lodestar-server/config.json".source
         config.environment.etc."lodestar-server/hosts.json".source
         config.environment.etc."lodestar-server/links.json".source
-      ];
+      ]
+      ++ map (name: config.environment.etc."lodestar-server/hosts-${name}.json".source) (
+        lib.attrNames repoHostsJson
+      );
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} serve --config ${configPath}";
         User = "lodestar-server";

@@ -282,6 +282,11 @@
                 inherit pkgs lib;
                 nixosModule = self.nixosModules.server;
               };
+              # `services.lodestar-server.repos.<name>` (design 3.3): evaluation only.
+              multirepo-config = import ./nix/tests/multirepo-config.nix {
+                inherit pkgs lib;
+                nixosModule = self.nixosModules.server;
+              };
               # The cache host's prune and publish scripts against a fixture directory.
               cache-prune = import ./nix/tests/cache-prune.nix { inherit pkgs; };
               links-from = import ./nix/tests/links-from.nix {
@@ -308,6 +313,12 @@
             };
             # Build gate, builder over ssh-ng, signed cache and a substituting client. Needs KVM.
             x86_64-linux.build-cache = import ./nix/tests/build-cache.nix {
+              pkgs = linuxPkgs;
+              modules = [ self.nixosModules.default ];
+            };
+            # Two repos: a plain remote's own hostsFromFlake, and an https remote behind
+            # fetchTokenFile. Needs KVM.
+            x86_64-linux.vm-multirepo = import ./nix/tests/vm-multirepo.nix {
               pkgs = linuxPkgs;
               modules = [ self.nixosModules.default ];
             };

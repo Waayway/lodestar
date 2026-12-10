@@ -291,3 +291,40 @@ async fn token_fetch_through_http_backend() {
         "fetch must fail with a wrong token"
     );
 }
+
+/// With several repos each one carries its own token file (design 3.2): a repo with
+/// `fetch_token_file` gets the credential helper on its git calls, a repo without one sees
+/// today's argv.
+#[tokio::test]
+async fn each_repo_of_a_repo_list_gets_its_own_token_file() {
+    use lodestar_server::config::{HostsSource, RepoConfig};
+    use lodestar_server::repos::Repos;
+
+    let state = tempfile::tempdir().unwrap();
+    let hosts = state.path().join("hosts.json");
+    std::fs::write(&hosts, "[]").unwrap();
+    let token = state.path().join("token");
+    std::fs::write(&token, "token-value").unwrap();
+    let repo = |name: &str, url: &str, token_file: Option<PathBuf>| RepoConfig {
+        name: name.into(),
+        url: url.into(),
+        push_url: None,
+        deploy_key_file: None,
+        fetch_token_file: token_file,
+        promote: None,
+        hosts: HostsSource::File {
+            path: hosts.clone(),
+        },
+    };
+    // Nothing listens on port 1: the first fetch fails fast and is not fatal.
+    let configs = [
+        repo("private", "https://127.0.0.1:1/a.git", Some(token.clone())),
+        repo("public", "https://127.0.0.1:1/b.git", None),
+    ];
+    let repos = Repos::from_configs(&configs, state.path()).await.unwrap();
+
+    let private = repos.get("private").unwrap();
+    let public = repos.get("public").unwrap();
+    assert!(!private.mirror.git_credential_args().is_empty());
+    assert!(public.mirror.git_credential_args().is_empty());
+}

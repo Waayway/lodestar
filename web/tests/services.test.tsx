@@ -23,6 +23,7 @@ afterEach(cleanup);
 const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
   hosts: [host({ name: "desktop" })],
   channels: [],
+  repos: [],
   promote_candidate: null,
   promote: null,
   viewer: "tester",

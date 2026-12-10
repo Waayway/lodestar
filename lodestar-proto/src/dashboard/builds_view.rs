@@ -18,6 +18,11 @@ pub struct BuildsView {
 #[ts(export)]
 pub struct BuildView {
     pub commit: String,
+    /// The repo whose mirror has this commit; unset when it is not known in any configured
+    /// repo (same as `subject`'s own `None`).
+    #[serde(default)]
+    #[ts(optional)]
+    pub repo: Option<String>,
     /// The commit's subject line, when the mirror has the commit.
     pub subject: Option<String>,
     /// The channels building this commit right now (sorted).

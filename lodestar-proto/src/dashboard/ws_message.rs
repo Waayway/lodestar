@@ -24,6 +24,7 @@ mod tests {
     fn ws_message_is_tagged() {
         let host_view = HostView {
             name: "h".into(),
+            repo: Some("default".into()),
             os: "nixos".into(),
             role: None,
             location: None,

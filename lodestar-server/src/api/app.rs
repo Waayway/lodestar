@@ -153,7 +153,12 @@ fn act_routes() -> Router<AppState> {
     Router::new()
         .route("/hosts/{name}/apply", post(hosts::apply_host))
         .route("/channels/{channel}/apply", post(channels::apply_channel))
+        .route(
+            "/repos/{repo}/channels/{channel}/apply",
+            post(channels::apply_channel_for_repo),
+        )
         .route("/promote", post(promote::promote))
+        .route("/repos/{repo}/promote", post(promote::promote_for_repo))
         .route("/updates/run", post(updates::run_updates))
         .route("/builds/{commit}/retry", post(builds::retry_build))
         .layer(middleware::from_fn(|request, next| {

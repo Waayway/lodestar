@@ -430,6 +430,7 @@ fn channel_view(
 ) -> lodestar_proto::ChannelView {
     lodestar_proto::ChannelView {
         name: name.into(),
+        repo: Some("default".into()),
         head: Some("abcdef0123456789abcdef0123456789abcdef01".into()),
         head_subject: Some("subject".into()),
         build,
@@ -581,6 +582,7 @@ async fn slow_apply_server(channels: Vec<lodestar_proto::ChannelView>, delay: Du
             .unwrap(),
         ],
         channels: channels.clone(),
+        repos: Vec::new(),
         promote_candidate: None,
         promote: None,
         viewer: "alice".into(),

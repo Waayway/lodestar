@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{ChannelView, HostView, PromoteChannels, ServiceView};
+use super::{ChannelView, HostView, PromoteChannels, RepoView, ServiceView};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
 #[serde(rename_all = "snake_case")]
@@ -9,6 +9,10 @@ use super::{ChannelView, HostView, PromoteChannels, ServiceView};
 pub struct Snapshot {
     pub hosts: Vec<HostView>,
     pub channels: Vec<ChannelView>,
+    /// One entry per configured repo (`#[serde(default)]` so a reader built before repos
+    /// existed can still parse an old snapshot missing this key).
+    #[serde(default)]
+    pub repos: Vec<RepoView>,
     pub promote_candidate: Option<String>,
     /// The promote pair (`from` -> `to`), or null when promote is disabled.
     #[serde(default)]

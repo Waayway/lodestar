@@ -28,6 +28,12 @@ pub enum HostRole {
 #[ts(export)]
 pub struct HostView {
     pub name: String,
+    /// The repo this host belongs to; always set (`"default"` with one repo). `Option` with
+    /// `#[ts(optional)]` only so old fixtures that predate repos keep typechecking - the server
+    /// always sends it.
+    #[serde(default)]
+    #[ts(optional)]
+    pub repo: Option<String>,
     pub os: String,
     /// What the machine is for; unset when the host does not say.
     pub role: Option<HostRole>,

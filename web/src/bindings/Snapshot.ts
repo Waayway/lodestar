@@ -2,9 +2,15 @@
 import type { ChannelView } from "./ChannelView";
 import type { HostView } from "./HostView";
 import type { PromoteChannels } from "./PromoteChannels";
+import type { RepoView } from "./RepoView";
 import type { ServiceView } from "./ServiceView";
 
-export type Snapshot = { hosts: Array<HostView>, channels: Array<ChannelView>, promote_candidate: string | null, 
+export type Snapshot = { hosts: Array<HostView>, channels: Array<ChannelView>, 
+/**
+ * One entry per configured repo (`#[serde(default)]` so a reader built before repos
+ * existed can still parse an old snapshot missing this key).
+ */
+repos: Array<RepoView>, promote_candidate: string | null, 
 /**
  * The promote pair (`from` -> `to`), or null when promote is disabled.
  */

@@ -29,6 +29,10 @@ pub struct Repo {
     /// Whether this repo's last mirror fetch succeeded (`lodestar_repo_fetch_ok`); true until
     /// the first fetch after start reports otherwise.
     pub fetch_ok: Arc<AtomicBool>,
+    /// The error `hosts_eval::refresh_hosts` last hit evaluating this repo's flake (design 4.5,
+    /// the dashboard's state line); `None` once a round succeeds, or always for a
+    /// `{kind: file}` repo (never evaluated).
+    hosts_eval_error: Arc<RwLock<Option<String>>>,
 }
 
 impl Repo {
@@ -46,6 +50,7 @@ impl Repo {
             hosts_cache: Arc::default(),
             action_lock: Arc::default(),
             fetch_ok: Arc::new(AtomicBool::new(true)),
+            hosts_eval_error: Arc::default(),
         }
     }
 
@@ -68,5 +73,22 @@ impl Repo {
             .hosts
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(hosts);
+    }
+
+    /// The error of the last evaluation round, if any (design 4.5, the dashboard's state
+    /// line); always `None` for a `{kind: file}` repo.
+    pub fn hosts_eval_error(&self) -> Option<String> {
+        self.hosts_eval_error
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Records this round's evaluation outcome; only `hosts_eval::refresh_hosts` calls this.
+    pub(super) fn set_hosts_eval_error(&self, error: Option<String>) {
+        *self
+            .hosts_eval_error
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = error;
     }
 }

@@ -41,6 +41,7 @@ async fn create_applies(
     actor: &str,
     hosts: &[&ManagedHost],
     commit: &str,
+    repo_name: &str,
 ) -> anyhow::Result<Vec<String>> {
     let requested_at = now();
     let transaction = state.db.begin().await?;
@@ -62,6 +63,7 @@ async fn create_applies(
             "apply_id": record.apply_id,
             "commit": commit,
             "channel": host.channel,
+            "repo": repo_name,
         });
         db::insert_audit(
             &transaction,
@@ -167,10 +169,10 @@ pub(super) async fn request_applies(
             match known {
                 Some(failed) if !failed.is_empty() => {
                     let outcome = Ok(failed);
-                    return Err(refuse(state, actor, audit_host, channel, &commit, outcome).await);
+                    return Err(refuse(state, actor, audit_host, &key, &commit, outcome).await);
                 }
                 Some(_) => {
-                    let ids = create_applies(state, actor, hosts, &commit)
+                    let ids = create_applies(state, actor, hosts, &commit, &repo.name)
                         .await
                         .map_err(internal)?;
                     return Ok((commit, ids));
@@ -182,6 +184,7 @@ pub(super) async fn request_applies(
                     let details = json!({
                         "commit": commit,
                         "channel": channel,
+                        "repo": key.repo,
                         "reason": "channel kept moving",
                     });
                     return Err(audit_refusal(state, actor, audit_host, message, details).await);
@@ -214,7 +217,7 @@ pub(super) async fn gate_apply(
         }
         outcome => outcome,
     };
-    Err(refuse(state, actor, host, &key.channel, commit, outcome).await)
+    Err(refuse(state, actor, host, key, commit, outcome).await)
 }
 
 /// Audits `apply-refused` and returns the 409 for a failed build (`Ok(failed hosts)`) or a gate
@@ -223,22 +226,23 @@ async fn refuse(
     state: &AppState,
     actor: &str,
     host: Option<&str>,
-    channel: &str,
+    key: &ChannelKey,
     commit: &str,
     outcome: anyhow::Result<Vec<String>>,
 ) -> ApiError {
     let short = commit.get(..7).unwrap_or(commit);
+    let channel = &key.channel;
     let (message, details) = match outcome {
         Ok(failed) => (
             format!(
                 "build of {short} failed on the builder: {}",
                 failed.join(", ")
             ),
-            json!({ "commit": commit, "channel": channel, "failed_hosts": failed }),
+            json!({ "commit": commit, "channel": channel, "repo": key.repo, "failed_hosts": failed }),
         ),
         Err(error) => (
             format!("build of {short} failed: {error:#}"),
-            json!({ "commit": commit, "channel": channel, "error": format!("{error:#}") }),
+            json!({ "commit": commit, "channel": channel, "repo": key.repo, "error": format!("{error:#}") }),
         ),
     };
     audit_refusal(state, actor, host, message, details).await

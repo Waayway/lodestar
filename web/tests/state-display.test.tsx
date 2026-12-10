@@ -479,6 +479,7 @@ describe("the Machines grouping toggle", () => {
       host({ name: "nas", role: "server", channel: "stable", last_apply: apply({ state: "ok" }) }),
     ],
     channels: [{ name: "unstable", head: REV, head_subject: "a commit", build: null }],
+    repos: [],
     promote_candidate: null,
     promote: null,
     viewer: "alice@example.com",

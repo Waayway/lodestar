@@ -1722,6 +1722,7 @@ async fn snapshot_key_sets_are_pinned() {
             "hosts",
             "promote",
             "promote_candidate",
+            "repos",
             "services",
             "viewer",
         ]
@@ -1740,6 +1741,7 @@ async fn snapshot_key_sets_are_pinned() {
             "name",
             "online",
             "os",
+            "repo",
             "role",
             "running",
             "running_dirty",
@@ -1749,7 +1751,7 @@ async fn snapshot_key_sets_are_pinned() {
     let channel = &snapshot["channels"][0];
     assert_eq!(
         sorted_keys(channel),
-        vec!["build", "head", "head_subject", "name"]
+        vec!["build", "head", "head_subject", "name", "repo"]
     );
     assert_eq!(
         sorted_keys(&channel["build"]),
@@ -1881,7 +1883,7 @@ async fn audit_details_are_pinned() {
     assert_eq!(requested.len(), 1, "{audit:?}");
     assert_eq!(
         requested[0].details,
-        json!({"apply_id": apply_id, "commit": second, "channel": "unstable"})
+        json!({"apply_id": apply_id, "commit": second, "channel": "unstable", "repo": "default"})
     );
 
     let response = http
@@ -1896,7 +1898,7 @@ async fn audit_details_are_pinned() {
     assert_eq!(promoted.len(), 1, "{audit:?}");
     assert_eq!(
         promoted[0].details,
-        json!({"commit": second, "previous": first, "channel": "stable"})
+        json!({"commit": second, "previous": first, "channel": "stable", "repo": "default"})
     );
 
     let dir = tempfile::tempdir().unwrap();
@@ -1916,6 +1918,6 @@ async fn audit_details_are_pinned() {
     assert_eq!(refused.len(), 1, "{audit:?}");
     assert_eq!(
         refused[0].details,
-        json!({"commit": head, "channel": "main", "failed_hosts": ["H1"]})
+        json!({"commit": head, "channel": "main", "repo": "default", "failed_hosts": ["H1"]})
     );
 }

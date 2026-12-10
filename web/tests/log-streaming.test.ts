@@ -95,6 +95,7 @@ describe("watchLog", () => {
     data: {
       hosts: [(hostMsg("desktop", last_apply).data as HostView)],
       channels: [],
+      repos: [],
       promote_candidate: null,
       promote: null,
       viewer: "v",

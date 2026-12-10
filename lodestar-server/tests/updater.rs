@@ -13,6 +13,7 @@ use lodestar_server::config::{
 };
 use lodestar_server::db;
 use lodestar_server::mirror::Mirror;
+use lodestar_server::repos::Repos;
 use lodestar_server::state::AppState;
 use lodestar_server::tailscale::StaticOnline;
 use lodestar_server::updates::nix_runner::NixRunner;
@@ -532,6 +533,9 @@ async fn failing_eval_before_the_bump_stops_the_run() {
 async fn invalid_host_name_is_eval_failed() {
     let mut fixture = fixture().await;
     fixture.state.hosts.push(host("bad host", "linux"));
+    // The updater reads the default repo's own host list (design 5), not `state.hosts`
+    // directly; keep them in sync like `server::start` does.
+    fixture.state.repos = Repos::single(fixture.state.mirror.clone(), fixture.state.hosts.clone());
     let nix = install(
         &mut fixture,
         FakeNix {

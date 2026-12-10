@@ -3,6 +3,7 @@
 
 mod channel_key;
 mod contested_host;
+mod host_rule;
 mod repo;
 mod repo_hosts;
 mod repo_list;
@@ -10,6 +11,7 @@ mod repo_name;
 
 pub use channel_key::ChannelKey;
 pub use contested_host::resolve_contested_host;
+pub use host_rule::{ChannelHosts, resolve_channels};
 pub use repo::Repo;
 pub use repo_hosts::load_all_hosts;
 pub use repo_list::Repos;

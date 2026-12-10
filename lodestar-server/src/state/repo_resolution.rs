@@ -49,3 +49,15 @@ async fn resolve<'a>(state: &'a AppState, name: &str, listing: &[&str]) -> &'a R
         .get(winner)
         .unwrap_or_else(|| state.repos.default_repo())
 }
+
+/// The repo whose mirror has `commit`: the first, in config order, whose `has_commit` says
+/// yes. A commit's history is its own (the repos are unrelated git histories, design 4.6), so
+/// this tells two repos' commits apart without needing a `repo` field from the caller.
+pub(crate) async fn repo_for_commit<'a>(state: &'a AppState, commit: &str) -> Option<&'a Repo> {
+    for repo in state.repos.iter() {
+        if repo.mirror.has_commit(commit).await {
+            return Some(repo);
+        }
+    }
+    None
+}

@@ -13,6 +13,6 @@ pub use commit_hash::is_commit_hash;
 pub use dashboard::{
     ActDenied, AuditEvent, BuildView, BuildsView, ChannelBuildView, ChannelView, DownReason,
     HostBuildView, HostRole, HostView, InputView, Me, OnlineState, PromoteChannels, PublicService,
-    PublicServiceState, Role, ServiceCheck, ServiceState, ServiceView, Snapshot, SoftwareView,
-    UpdateRunView, UpdatesView, VersionChangeView, WsMessage,
+    PublicServiceState, RepoView, Role, ServiceCheck, ServiceState, ServiceView, Snapshot,
+    SoftwareView, UpdateRunView, UpdatesView, VersionChangeView, WsMessage,
 };

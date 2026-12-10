@@ -18,6 +18,7 @@ const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
     { name: "unstable", head: "a".repeat(40), head_subject: "a", build: null },
     { name: "stable", head: "b".repeat(40), head_subject: "b", build: null },
   ],
+  repos: [],
   promote_candidate: null,
   promote: { from: "unstable", to: "stable" },
   viewer: "alice@example.com",

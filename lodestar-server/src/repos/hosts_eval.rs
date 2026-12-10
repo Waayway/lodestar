@@ -200,10 +200,9 @@ pub async fn refresh_hosts(repo: &Repo, nix: &dyn NixRunner, state_dir: &Path, t
                 evaluated_channels.push(channel.clone());
             }
             Err(error) => {
-                eprintln!(
-                    "lodestar-server: repo {:?}: evaluating hosts at {channel} ({commit}): {error}",
-                    repo.name
-                );
+                let message = format!("evaluating hosts at {channel} ({commit}): {error}");
+                eprintln!("lodestar-server: repo {:?}: {message}", repo.name);
+                repo.set_hosts_eval_error(Some(message));
                 return;
             }
         }
@@ -215,4 +214,5 @@ pub async fn refresh_hosts(repo: &Repo, nix: &dyn NixRunner, state_dir: &Path, t
         .collect();
     let precedence: Vec<&str> = channels.iter().map(String::as_str).collect();
     repo.set_hosts(resolve_channels(&evaluated, &precedence, &previous));
+    repo.set_hosts_eval_error(None);
 }

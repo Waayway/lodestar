@@ -33,9 +33,9 @@ pub(crate) async fn host_view_with(
         Some((status, received_at)) => (Some(status), received_at),
         None => (None, None),
     };
+    let repo = repo_for_host(state, &host.name).await;
     let behind = match &status {
         Some(status) => {
-            let repo = repo_for_host(state, &host.name).await;
             repo.mirror
                 .behind_count(&status.running, &host.channel)
                 .await
@@ -54,6 +54,7 @@ pub(crate) async fn host_view_with(
         .and_then(|event| serde_json::from_value::<ActivationEvent>(event.details).ok());
     HostView {
         name: host.name.clone(),
+        repo: Some(repo.name.clone()),
         os: host.os.clone(),
         role: host.role.clone(),
         location: host.location.clone(),

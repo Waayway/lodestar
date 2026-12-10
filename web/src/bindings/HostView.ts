@@ -5,7 +5,13 @@ import type { CheckoutStatus } from "./CheckoutStatus";
 import type { HostRole } from "./HostRole";
 import type { OnlineState } from "./OnlineState";
 
-export type HostView = { name: string, os: string, 
+export type HostView = { name: string, 
+/**
+ * The repo this host belongs to; always set (`"default"` with one repo). `Option` with
+ * `#[ts(optional)]` only so old fixtures that predate repos keep typechecking - the server
+ * always sends it.
+ */
+repo?: string, os: string, 
 /**
  * What the machine is for; unset when the host does not say.
  */

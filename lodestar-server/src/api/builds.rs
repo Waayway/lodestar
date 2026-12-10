@@ -14,7 +14,7 @@ use crate::builds::{BuildResult, spawn_prebuild_for};
 use crate::clock::now;
 use crate::db;
 use crate::repos::ChannelKey;
-use crate::state::{AppState, channel_repo, channels};
+use crate::state::{AppState, channel_repo, channels, repo_for_commit};
 
 /// Every channel with the build state of its head.
 pub(super) async fn get_builds(State(state): State<AppState>) -> Json<Vec<ChannelView>> {
@@ -64,6 +64,9 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
     }
     commits.truncate(RECENT_BUILDS);
 
+    // With one repo there is nothing to disambiguate: reads the same single mirror as today,
+    // with no extra `has_commit` scan.
+    let single_repo = state.repos.iter().count() == 1;
     let mut builds = Vec::with_capacity(commits.len());
     for commit in commits {
         let result = recorded
@@ -72,8 +75,18 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
             .cloned()
             .or_else(|| state.builds.read(&commit))
             .unwrap_or_else(|| BuildResult::empty(&commit));
+        let repo = if single_repo {
+            Some(state.repos.default_repo())
+        } else {
+            repo_for_commit(&state, &commit).await
+        };
+        let subject = match repo {
+            Some(repo) => repo.mirror.subject(&commit).await,
+            None => None,
+        };
         builds.push(BuildView {
-            subject: state.mirror.subject(&commit).await,
+            repo: repo.map(|repo| repo.name.clone()),
+            subject,
             building: building.remove(&commit).unwrap_or_default(),
             head_of: head_of.remove(&commit).unwrap_or_default(),
             cached_for: cached_for.remove(&commit).unwrap_or_default(),

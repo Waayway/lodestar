@@ -6,6 +6,11 @@ import type { HostBuildView } from "./HostBuildView";
  */
 export type BuildView = { commit: string, 
 /**
+ * The repo whose mirror has this commit; unset when it is not known in any configured
+ * repo (same as `subject`'s own `None`).
+ */
+repo?: string, 
+/**
  * The commit's subject line, when the mirror has the commit.
  */
 subject: string | null, 

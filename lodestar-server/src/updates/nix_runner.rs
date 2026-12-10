@@ -32,6 +32,11 @@ pub trait NixRunner: Send + Sync {
     /// Linux: builds the system toplevel; darwin: evaluates the system derivation. `Err` is
     /// the tail of the log (40 lines).
     async fn build(&self, dir: &Path, host: &ManagedHost) -> Result<(), String>;
+    /// `nix eval --json '.#<attr>'` in `dir` (design 4.2: a repo's runtime host list), confined
+    /// and given at most `timeout`. `Err` is the tail of the log (40 lines), or why it did not
+    /// run at all.
+    async fn eval_hosts(&self, dir: &Path, attr: &str, timeout: Duration)
+    -> Result<String, String>;
 }
 
 /// Runs `nix --extra-experimental-features 'nix-command flakes' …` in the worktree, confined
@@ -209,5 +214,27 @@ impl NixRunner for NixCommand {
             .await
             .map(drop)
         }
+    }
+
+    async fn eval_hosts(
+        &self,
+        dir: &Path,
+        attr: &str,
+        timeout: Duration,
+    ) -> Result<String, String> {
+        FlakeLock::check_dir(dir).map_err(|error| format!("{error:#}"))?;
+        let attribute = format!(".#{attr}");
+        self.run(
+            dir,
+            &[
+                OsStr::new("eval"),
+                OsStr::new("--json"),
+                OsStr::new(COMMITTED_LOCK),
+                OsStr::new(&attribute),
+            ],
+            Access::Evaluate,
+            timeout,
+        )
+        .await
     }
 }

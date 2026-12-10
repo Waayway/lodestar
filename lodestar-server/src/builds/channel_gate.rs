@@ -14,10 +14,8 @@ pub(crate) fn gated_hosts(state: &AppState, key: &ChannelKey) -> Option<Vec<Mana
     if !state.config.builds.enable {
         return None;
     }
-    let hosts: Vec<ManagedHost> = state
-        .repos
-        .get(&key.repo)?
-        .hosts
+    let repo_hosts = state.repos.get(&key.repo)?.hosts();
+    let hosts: Vec<ManagedHost> = repo_hosts
         .iter()
         .filter(|host| host.channel == key.channel)
         .cloned()

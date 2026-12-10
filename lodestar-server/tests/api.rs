@@ -851,6 +851,15 @@ impl NixRunner for BlockedNix {
     async fn build(&self, _dir: &std::path::Path, _host: &ManagedHost) -> Result<(), String> {
         Ok(())
     }
+
+    async fn eval_hosts(
+        &self,
+        _dir: &std::path::Path,
+        _attr: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<String, String> {
+        Ok("{}".into())
+    }
 }
 
 #[tokio::test]

@@ -19,8 +19,8 @@ pub(super) async fn apply_channel(
     Extension(Actor(actor)): Extension<Actor>,
     Path(channel): Path<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let hosts: Vec<&ManagedHost> = state
-        .hosts()
+    let all_hosts = state.hosts();
+    let hosts: Vec<&ManagedHost> = all_hosts
         .iter()
         .filter(|host| host.channel == channel)
         .collect();

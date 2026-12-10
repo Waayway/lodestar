@@ -19,9 +19,9 @@ pub(super) async fn apply_host(
     Path(name): Path<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let host = find_host(&state, &name)?;
-    let (commit, ids) = request_applies(&state, &actor, &[host], &host.channel).await?;
+    let (commit, ids) = request_applies(&state, &actor, &[&host], &host.channel).await?;
     let apply_id = &ids[0];
-    let agent_status = send_apply(&state, host, apply_id, &commit).await;
+    let agent_status = send_apply(&state, &host, apply_id, &commit).await;
     Ok((
         StatusCode::ACCEPTED,
         Json(json!({ "apply_id": apply_id, "agent_status": agent_status })),
@@ -43,7 +43,7 @@ pub(super) async fn apply_log(
         Some(log) => log,
         None => {
             let peers = state.online.peers().await;
-            let base = agent_base(&state.config, host, &peers).ok_or_else(|| {
+            let base = agent_base(&state.config, &host, &peers).ok_or_else(|| {
                 ApiError(
                     StatusCode::SERVICE_UNAVAILABLE,
                     format!("{} is offline", host.name),

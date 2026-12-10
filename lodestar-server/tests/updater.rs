@@ -100,6 +100,15 @@ impl NixRunner for FakeNix {
         }
         Ok(())
     }
+
+    async fn eval_hosts(
+        &self,
+        _dir: &Path,
+        _attr: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<String, String> {
+        Ok("{}".into())
+    }
 }
 
 fn host(name: &str, os: &str) -> ManagedHost {

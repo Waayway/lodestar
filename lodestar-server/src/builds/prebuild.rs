@@ -81,8 +81,8 @@ pub async fn prebuild_new_heads(state: &AppState) -> Vec<JoinHandle<()>> {
     }
     let mut keys = Vec::new();
     for repo in state.repos.iter() {
-        let channels: BTreeSet<&str> = repo
-            .hosts
+        let repo_hosts = repo.hosts();
+        let channels: BTreeSet<&str> = repo_hosts
             .iter()
             .map(|host| host.channel.as_str())
             .collect();

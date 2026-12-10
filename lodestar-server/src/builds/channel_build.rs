@@ -73,8 +73,8 @@ pub async fn build_metrics(state: &AppState) -> BTreeMap<String, BuildMetric> {
         .clone();
     let mut metrics = BTreeMap::new();
     for repo in state.repos.iter() {
-        let channels: BTreeSet<&str> = repo
-            .hosts
+        let repo_hosts = repo.hosts();
+        let channels: BTreeSet<&str> = repo_hosts
             .iter()
             .map(|host| host.channel.as_str())
             .collect();

@@ -194,6 +194,7 @@ impl BuildGate {
         channels: &BTreeSet<String>,
     ) -> Vec<ManagedHost> {
         let mut hosts = Vec::new();
+        let repo_hosts = repo.hosts();
         for channel in channels {
             let key = ChannelKey::new(repo.name.clone(), channel.clone()).index_key();
             if index
@@ -204,7 +205,7 @@ impl BuildGate {
                 continue;
             }
             hosts.extend(
-                repo.hosts
+                repo_hosts
                     .iter()
                     .filter(|host| &host.channel == channel && is_built_here(host))
                     .filter(|host| {
@@ -257,9 +258,9 @@ impl BuildGate {
             .filter_map(|host_result| host_result.path.clone())
             .collect();
         let mut advanced = false;
+        let repo_hosts = repo.hosts();
         for channel in channels {
-            let channel_hosts: Vec<&ManagedHost> = repo
-                .hosts
+            let channel_hosts: Vec<&ManagedHost> = repo_hosts
                 .iter()
                 .filter(|host| &host.channel == channel && is_built_here(host))
                 .collect();
@@ -387,7 +388,7 @@ impl BuildGate {
                 // Every channel of a recorded host may advance (an update bumps hosts of
                 // several channels at once).
                 let hosts: Vec<ManagedHost> = task_repo
-                    .hosts
+                    .hosts()
                     .iter()
                     .filter(|host| results.contains_key(&host.name) && is_built_here(host))
                     .cloned()

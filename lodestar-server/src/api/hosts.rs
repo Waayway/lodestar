@@ -42,7 +42,7 @@ pub(super) async fn apply_log(
     let log = match row.log {
         Some(log) => log,
         None => {
-            let peers = state.online.peers().await;
+            let peers = state.online.peers(&state.hosts()).await;
             let base = agent_base(&state.config, &host, &peers).ok_or_else(|| {
                 ApiError(
                     StatusCode::SERVICE_UNAVAILABLE,

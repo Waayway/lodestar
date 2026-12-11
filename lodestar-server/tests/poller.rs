@@ -438,7 +438,7 @@ struct Offline;
 
 #[async_trait::async_trait]
 impl OnlineProvider for Offline {
-    async fn peers(&self) -> HashMap<String, PeerInfo> {
+    async fn peers(&self, _hosts: &[ManagedHost]) -> HashMap<String, PeerInfo> {
         HashMap::from([(
             "h1".to_string(),
             PeerInfo {

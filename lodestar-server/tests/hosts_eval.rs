@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lodestar_proto::PromoteChannels;
-use lodestar_server::config::HostsSource;
+use lodestar_server::config::{HostsSource, OnlineSource};
 use lodestar_server::mirror::Mirror;
 use lodestar_server::nix_sandbox::NixSandbox;
 use lodestar_server::repos::{Repo, refresh_hosts};
@@ -113,6 +113,9 @@ impl Fixture {
             &self.nix,
             &self.dir.path().join("state"),
             Duration::from_secs(30),
+            &OnlineSource::Static {
+                addresses: Default::default(),
+            },
         )
         .await;
     }
@@ -201,6 +204,9 @@ exec sleep 30
         &fixture.nix,
         &fixture.dir.path().join("state"),
         Duration::from_millis(500),
+        &OnlineSource::Static {
+            addresses: Default::default(),
+        },
     )
     .await;
     assert!(

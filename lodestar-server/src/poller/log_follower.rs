@@ -42,7 +42,7 @@ pub async fn follow_log(state: &AppState, host: &ManagedHost, apply_id: &str) {
         state,
         key: key.clone(),
     };
-    let peers = state.online.peers().await;
+    let peers = state.online.peers(&state.hosts()).await;
     let Some(base) = agent_base(&state.config, host, &peers) else {
         return;
     };

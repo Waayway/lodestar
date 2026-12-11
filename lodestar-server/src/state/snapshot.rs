@@ -56,10 +56,10 @@ pub async fn channels(state: &AppState) -> Vec<ChannelView> {
 }
 
 pub async fn snapshot(state: &AppState, viewer: String) -> Snapshot {
-    let peers = state.online.peers().await;
+    let managed_hosts = state.hosts();
+    let peers = state.online.peers(&managed_hosts).await;
     let hosts = join_all(
-        state
-            .hosts()
+        managed_hosts
             .iter()
             .map(|host| host_view_with(state, host, &peers)),
     )

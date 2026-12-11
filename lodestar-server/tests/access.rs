@@ -11,7 +11,7 @@ use axum::{
     routing::get,
 };
 use lodestar_server::access::{Access, AccessState, decide, require_access};
-use lodestar_server::config::AccessConfig;
+use lodestar_server::config::{AccessConfig, ManagedHost};
 use lodestar_server::tailscale::{Identity, OnlineProvider, PeerInfo, parse_whois};
 use tower::ServiceExt;
 
@@ -91,7 +91,7 @@ struct Fake(Option<Identity>);
 
 #[async_trait::async_trait]
 impl OnlineProvider for Fake {
-    async fn peers(&self) -> HashMap<String, PeerInfo> {
+    async fn peers(&self, _hosts: &[ManagedHost]) -> HashMap<String, PeerInfo> {
         HashMap::new()
     }
     async fn whois(&self, _ip: IpAddr) -> Option<Identity> {

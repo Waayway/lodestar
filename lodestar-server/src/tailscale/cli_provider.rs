@@ -13,22 +13,21 @@ const STATUS_TTL: Duration = Duration::from_secs(30);
 const WHOIS_TTL: Duration = Duration::from_secs(60);
 const CLI_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Shells out to the `tailscale` binary; status cached 30 s, whois 60 s. Reports each managed
-/// host by its configured identity (see `match_peers`).
+/// Shells out to the `tailscale` binary; its parsed nodes are cached 30 s, whois 60 s. Reports
+/// each host it is asked about by its configured identity (see `match_peers`), matched against
+/// the hosts given to `peers()` on every call, never a list from construction time.
 pub struct TailscaleCli {
     bin: PathBuf,
-    hosts: Vec<ManagedHost>,
     /// The last problems logged, so an unchanged problem is not logged at every refresh.
     logged: Mutex<Vec<String>>,
-    status: Mutex<Option<(Instant, HashMap<String, PeerInfo>)>>,
+    status: Mutex<Option<(Instant, Vec<PeerInfo>)>>,
     whois: Mutex<HashMap<IpAddr, (Instant, Identity)>>,
 }
 
 impl TailscaleCli {
-    pub fn new(bin: PathBuf, hosts: Vec<ManagedHost>) -> Self {
+    pub fn new(bin: PathBuf) -> Self {
         Self {
             bin,
-            hosts,
             logged: Mutex::new(Vec::new()),
             status: Mutex::new(None),
             whois: Mutex::new(HashMap::new()),
@@ -59,31 +58,35 @@ impl TailscaleCli {
             *logged = problems;
         }
     }
-}
 
-#[async_trait::async_trait]
-impl OnlineProvider for TailscaleCli {
-    async fn peers(&self) -> HashMap<String, PeerInfo> {
+    /// The tailnet's nodes (`tailscale status --json`), cached for `STATUS_TTL`.
+    async fn nodes(&self) -> Vec<PeerInfo> {
         let cached = self.status.lock().unwrap().clone();
-        if let Some((fetched_at, peers)) = &cached
+        if let Some((fetched_at, nodes)) = &cached
             && fetched_at.elapsed() < STATUS_TTL
         {
-            return peers.clone();
+            return nodes.clone();
         }
         let fresh = match self
             .run(&["status", "--json"])
             .await
             .and_then(|json| parse_status(&json))
         {
-            Ok(nodes) => {
-                let matched = match_peers(&self.hosts, &nodes);
-                self.log_problems(matched.problems);
-                matched.peers
-            }
-            Err(_) => return cached.map(|(_, peers)| peers).unwrap_or_default(),
+            Ok(nodes) => nodes,
+            Err(_) => return cached.map(|(_, nodes)| nodes).unwrap_or_default(),
         };
         *self.status.lock().unwrap() = Some((Instant::now(), fresh.clone()));
         fresh
+    }
+}
+
+#[async_trait::async_trait]
+impl OnlineProvider for TailscaleCli {
+    async fn peers(&self, hosts: &[ManagedHost]) -> HashMap<String, PeerInfo> {
+        let nodes = self.nodes().await;
+        let matched = match_peers(hosts, &nodes);
+        self.log_problems(matched.problems);
+        matched.peers
     }
 
     async fn whois(&self, ip: IpAddr) -> Option<Identity> {

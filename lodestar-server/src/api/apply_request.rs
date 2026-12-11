@@ -93,7 +93,7 @@ pub(super) async fn send_apply(
     apply_id: &str,
     commit: &str,
 ) -> String {
-    let peers = state.online.peers().await;
+    let peers = state.online.peers(&state.hosts()).await;
     let Some(base) = agent_base(&state.config, host, &peers) else {
         return "unreachable".into();
     };

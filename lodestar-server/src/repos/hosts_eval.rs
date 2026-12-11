@@ -12,7 +12,9 @@ use std::time::Duration;
 use lodestar_proto::{HostRole, PromoteChannels};
 use serde::Deserialize;
 
-use crate::config::{HostsSource, ManagedHost, valid_host_name};
+use crate::config::{
+    HostsSource, ManagedHost, OnlineSource, check_tailscale_identities, valid_host_name,
+};
 use crate::mirror::valid_channel;
 use crate::updates::nix_runner::NixRunner;
 
@@ -175,9 +177,18 @@ fn channels_to_evaluate(
 /// Refreshes `repo`'s runtime host list from its flake (design 4), called after a mirror fetch:
 /// a no-op for a `{kind: file}` repo. Evaluates the channels `channels_to_evaluate` names,
 /// applies 4.3's channel rule, and swaps the new list in only when every evaluation this round
-/// succeeded (or was already cached); one failure keeps the repo's last good list (4.5) and is
-/// logged, not the other channels' fresh reads mixed in with it.
-pub async fn refresh_hosts(repo: &Repo, nix: &dyn NixRunner, state_dir: &Path, timeout: Duration) {
+/// succeeded (or was already cached) and, with `online: Tailscale`, every resolved host's
+/// Tailscale identity checks out (`check_tailscale_identities`, the same check a `{kind: file}`
+/// repo's hosts file gets at load) - a duplicate or missing identity fails this round like any
+/// other evaluation error: the repo's last good list is kept (4.5) and the problem is logged,
+/// never mixed with a partial result.
+pub async fn refresh_hosts(
+    repo: &Repo,
+    nix: &dyn NixRunner,
+    state_dir: &Path,
+    timeout: Duration,
+    online: &OnlineSource,
+) {
     let HostsSource::Flake { attr } = &repo.hosts_source else {
         return;
     };
@@ -213,6 +224,15 @@ pub async fn refresh_hosts(repo: &Repo, nix: &dyn NixRunner, state_dir: &Path, t
         .map(|(channel, hosts)| ChannelHosts { channel, hosts })
         .collect();
     let precedence: Vec<&str> = channels.iter().map(String::as_str).collect();
-    repo.set_hosts(resolve_channels(&evaluated, &precedence, &previous));
+    let resolved = resolve_channels(&evaluated, &precedence, &previous);
+    if matches!(online, OnlineSource::Tailscale)
+        && let Err(error) = check_tailscale_identities(&resolved)
+    {
+        let message = format!("{error:#}");
+        eprintln!("lodestar-server: repo {:?}: {message}", repo.name);
+        repo.set_hosts_eval_error(Some(message));
+        return;
+    }
+    repo.set_hosts(resolved);
     repo.set_hosts_eval_error(None);
 }

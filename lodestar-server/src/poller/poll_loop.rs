@@ -18,6 +18,7 @@ async fn refresh_all_repo_hosts(state: &AppState) {
             state.nix.as_ref(),
             &state.config.state_dir,
             HOSTS_EVAL_TIMEOUT,
+            &state.config.online,
         )
     }))
     .await;

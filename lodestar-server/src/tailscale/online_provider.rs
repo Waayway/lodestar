@@ -8,8 +8,10 @@ use crate::config::{ManagedHost, OnlineSource, check_tailscale_identities};
 
 #[async_trait::async_trait]
 pub trait OnlineProvider: Send + Sync {
-    /// The tailnet node of each managed host that has one, keyed by lowercased host name.
-    async fn peers(&self) -> HashMap<String, PeerInfo>;
+    /// The tailnet node of each of `hosts` that has one, keyed by lowercased host name;
+    /// matched against the hosts given now, never a list from construction time (a
+    /// flake-sourced repo's hosts are not known until its first evaluation, design 4/PR 7).
+    async fn peers(&self, hosts: &[ManagedHost]) -> HashMap<String, PeerInfo>;
     async fn whois(&self, ip: IpAddr) -> Option<Identity>;
 }
 
@@ -23,10 +25,7 @@ pub fn provider_from_config(
     Ok(match source {
         OnlineSource::Tailscale => {
             check_tailscale_identities(hosts).context("hosts file")?;
-            std::sync::Arc::new(TailscaleCli::new(
-                tailscale_bin.to_path_buf(),
-                hosts.to_vec(),
-            ))
+            std::sync::Arc::new(TailscaleCli::new(tailscale_bin.to_path_buf()))
         }
         OnlineSource::Static { addresses } => std::sync::Arc::new(StaticOnline::new(addresses)?),
     })

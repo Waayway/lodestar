@@ -54,7 +54,7 @@ pub async fn check_round(state: &AppState, probers: &Probers) -> bool {
         }
     }
     if changed {
-        let peers = state.online.peers().await;
+        let peers = state.online.peers(&state.hosts()).await;
         state.broadcast(WsMessage::ServicesUpdated(service_views(state, &peers)));
     }
     changed

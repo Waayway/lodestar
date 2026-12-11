@@ -27,17 +27,13 @@ pub(super) fn log_err<T>(what: &str, host: &str, result: anyhow::Result<T>) -> O
 
 /// Polls all hosts concurrently. Returns the agent reachability changes it logged.
 pub async fn poll_once(state: &AppState) -> Vec<String> {
-    let peers = state.online.peers().await;
-    join_all(
-        state
-            .hosts()
-            .iter()
-            .map(|host| poll_host(state, host, &peers)),
-    )
-    .await
-    .into_iter()
-    .flatten()
-    .collect()
+    let hosts = state.hosts();
+    let peers = state.online.peers(&hosts).await;
+    join_all(hosts.iter().map(|host| poll_host(state, host, &peers)))
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 async fn poll_host(

@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use super::demo_peer::DemoPeer;
 use crate::clock::now;
+use crate::config::ManagedHost;
 use crate::tailscale::{Identity, OnlineProvider, PeerInfo};
 
 /// How long before the demo started an offline demo host was last seen.
@@ -30,7 +31,7 @@ impl DemoOnline {
 
 #[async_trait::async_trait]
 impl OnlineProvider for DemoOnline {
-    async fn peers(&self) -> HashMap<String, PeerInfo> {
+    async fn peers(&self, _hosts: &[ManagedHost]) -> HashMap<String, PeerInfo> {
         let current_time = now();
         let elapsed = self.started.elapsed();
         self.peers

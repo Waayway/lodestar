@@ -8,7 +8,7 @@ use crate::db;
 use crate::tailscale::PeerInfo;
 
 pub async fn host_view(state: &AppState, host: &ManagedHost) -> HostView {
-    let peers = state.online.peers().await;
+    let peers = state.online.peers(&state.hosts()).await;
     host_view_with(state, host, &peers).await
 }
 

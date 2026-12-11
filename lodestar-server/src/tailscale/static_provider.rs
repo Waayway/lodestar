@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use anyhow::Context;
 
 use super::{Identity, OnlineProvider, PeerInfo};
+use crate::config::ManagedHost;
 
 /// A static address is an IP, or (tests/dev only) `ip:port` when the agent listens on a
 /// non-default port; see `poller::agent_base`.
@@ -46,7 +47,7 @@ impl StaticOnline {
 
 #[async_trait::async_trait]
 impl OnlineProvider for StaticOnline {
-    async fn peers(&self) -> HashMap<String, PeerInfo> {
+    async fn peers(&self, _hosts: &[ManagedHost]) -> HashMap<String, PeerInfo> {
         self.peers.clone()
     }
     async fn whois(&self, _ip: IpAddr) -> Option<Identity> {

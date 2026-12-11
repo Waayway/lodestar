@@ -463,7 +463,18 @@ impl Builder for RemoteBuilder {
             .iter()
             .map(|(_, _, _, drv)| format!("{drv}^*"))
             .collect();
-        let mut args = vec!["build", "--no-link", "--print-out-paths", "--keep-going"];
+        let mut args = vec![
+            "build",
+            "--no-link",
+            "--print-out-paths",
+            "--keep-going",
+            // The evaluations above wrote each `.drv` only to the server's own local store:
+            // `--store` alone leaves the builder's store nothing to find it with ("don't know
+            // how to build these paths"). `auto` has Nix copy the `.drv` (and the sources it
+            // needs) from the local store into the builder's store before realising it there.
+            "--eval-store",
+            "auto",
+        ];
         args.push("--store");
         args.push(&self.store);
         args.extend(targets.iter().map(String::as_str));

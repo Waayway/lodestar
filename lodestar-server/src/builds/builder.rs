@@ -290,6 +290,19 @@ impl RemoteBuilder {
         run_limited(program, command, stdin, remaining, self.timeout).await
     }
 
+    /// Runs `nix <args>` against the builder store, with its SSH options, until `deadline`.
+    async fn run_builder_nix(
+        &self,
+        dir: &Path,
+        args: &[&str],
+        deadline: Instant,
+    ) -> Result<Output, String> {
+        let (mut command, _ruleset) = self.nix(dir, args, self.builder_access())?;
+        command.env("NIX_SSHOPTS", self.nix_sshopts());
+        self.run_until(&self.nix_bin, &mut command, None, deadline)
+            .await
+    }
+
     /// Whether the builder store answers (`nix store info`); why not, when it doesn't.
     async fn probe(&self, dir: &Path) -> Result<(), String> {
         let (mut command, _ruleset) = self.nix(
@@ -456,36 +469,49 @@ impl Builder for RemoteBuilder {
             return results;
         }
 
-        // Every derivation is already fixed by the evaluations above, so realising it needs
-        // no flake evaluation at all: `Access::Builder` (which exposes the builder's SSH key)
-        // never coexists with evaluation of the channel's Nix code.
+        // Every derivation is already fixed by the evaluations above, so neither this copy nor
+        // the build that follows needs any flake evaluation at all: `Access::Builder` (which
+        // exposes the builder's SSH key) never coexists with evaluation of the channel's Nix
+        // code.
+        //
+        // The evaluations above wrote each `.drv` only to the server's own local store: a plain
+        // `nix build --store ssh-ng://…` leaves the builder's store nothing to find it with
+        // ("don't know how to build these paths"), including against `ssh-ng`'s own chroot
+        // worker store (`--eval-store auto` does not help there either). Copying the derivations
+        // there first, explicitly, does.
+        let drvs: Vec<&str> = wanted.iter().map(|(_, _, _, drv)| drv.as_str()).collect();
+        let mut copy_args = vec!["copy", "--derivation", "--to", &self.store];
+        copy_args.extend(drvs);
+        let copy_output = self.run_builder_nix(dir, &copy_args, deadline).await;
+        let copy_output = match copy_output {
+            Ok(output) => output,
+            Err(reason) => {
+                for (name, _, _, _) in wanted {
+                    results.insert(name, HostBuild::failed(reason.clone()));
+                }
+                return results;
+            }
+        };
+        if !copy_output.status.success() {
+            let reason = match self.probe(dir).await {
+                Err(probe) => format!("{UNREACHABLE}{probe}"),
+                Ok(()) => failure("nix copy", &copy_output),
+            };
+            for (name, _, _, _) in wanted {
+                results.insert(name, HostBuild::failed(reason.clone()));
+            }
+            return results;
+        }
+
         let targets: Vec<String> = wanted
             .iter()
             .map(|(_, _, _, drv)| format!("{drv}^*"))
             .collect();
-        let mut args = vec![
-            "build",
-            "--no-link",
-            "--print-out-paths",
-            "--keep-going",
-            // The evaluations above wrote each `.drv` only to the server's own local store:
-            // `--store` alone leaves the builder's store nothing to find it with ("don't know
-            // how to build these paths"). `auto` has Nix copy the `.drv` (and the sources it
-            // needs) from the local store into the builder's store before realising it there.
-            "--eval-store",
-            "auto",
-        ];
+        let mut args = vec!["build", "--no-link", "--print-out-paths", "--keep-going"];
         args.push("--store");
         args.push(&self.store);
         args.extend(targets.iter().map(String::as_str));
-        let output = match self.nix(dir, &args, self.builder_access()) {
-            Ok((mut command, _ruleset)) => {
-                command.env("NIX_SSHOPTS", self.nix_sshopts());
-                self.run_until(&self.nix_bin, &mut command, None, deadline)
-                    .await
-            }
-            Err(reason) => Err(reason),
-        };
+        let output = self.run_builder_nix(dir, &args, deadline).await;
         let output = match output {
             Ok(output) => output,
             Err(reason) => {

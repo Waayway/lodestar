@@ -116,11 +116,7 @@ fn write_tailscale(bin: &Path, status_path: &Path, peers: &[String]) {
         format!(r#"{{"Peer":{{{}}}}}"#, peers.join(",")),
     )
     .unwrap();
-    std::fs::write(
-        bin,
-        format!("#!/bin/sh\ncat {}\n", status_path.display()),
-    )
-    .unwrap();
+    std::fs::write(bin, format!("#!/bin/sh\ncat {}\n", status_path.display())).unwrap();
     std::fs::set_permissions(bin, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -208,10 +204,15 @@ fn build_config(
 
 /// `AppState` with `repos` installed, like `server::start` does (`repos_state.rs`'s own
 /// `build_state` pattern).
-async fn build_state(config: ServerConfig, repos: Repos, online: Arc<dyn OnlineProvider>) -> AppState {
+async fn build_state(
+    config: ServerConfig,
+    repos: Repos,
+    online: Arc<dyn OnlineProvider>,
+) -> AppState {
     let connection = db::connect(&config.state_dir).await.unwrap();
     let mirror = repos.default_repo().mirror.clone();
-    let mut state = AppState::new(Arc::new(config), connection, mirror, online, Vec::new()).unwrap();
+    let mut state =
+        AppState::new(Arc::new(config), connection, mirror, online, Vec::new()).unwrap();
     state.repos = repos;
     state
 }
@@ -223,7 +224,9 @@ async fn flake_hosts_known_only_after_first_eval_are_polled_online() {
     let dir = tempfile::tempdir().unwrap();
     let flake = FlakeRepo::new(dir.path(), "default");
     let state_dir = dir.path().join("state");
-    let repos = Repos::from_configs(&[flake.config()], &state_dir).await.unwrap();
+    let repos = Repos::from_configs(&[flake.config()], &state_dir)
+        .await
+        .unwrap();
     assert!(
         repos.default_repo().hosts().is_empty(),
         "sanity: no hosts before the first eval"
@@ -250,8 +253,20 @@ async fn flake_hosts_known_only_after_first_eval_are_polled_online() {
     );
 
     flake.set_response(&json!({ "a": flake_host("unstable", "a.example.ts.net") }));
-    refresh_hosts(repos.default_repo(), &flake.nix, &state_dir, Duration::from_secs(30)).await;
-    assert_eq!(repos.default_repo().hosts().len(), 1, "{:?}", repos.default_repo().hosts());
+    refresh_hosts(
+        repos.default_repo(),
+        &flake.nix,
+        &state_dir,
+        Duration::from_secs(30),
+        &OnlineSource::Tailscale,
+    )
+    .await;
+    assert_eq!(
+        repos.default_repo().hosts().len(),
+        1,
+        "{:?}",
+        repos.default_repo().hosts()
+    );
     assert!(
         repos.default_repo().hosts_eval_error().is_none(),
         "{:?}",
@@ -286,7 +301,9 @@ async fn a_host_added_by_a_later_eval_becomes_pollable_without_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let flake = FlakeRepo::new(dir.path(), "default");
     let state_dir = dir.path().join("state");
-    let repos = Repos::from_configs(&[flake.config()], &state_dir).await.unwrap();
+    let repos = Repos::from_configs(&[flake.config()], &state_dir)
+        .await
+        .unwrap();
 
     let port = free_port();
     let agent_a = serve_agent(
@@ -308,13 +325,32 @@ async fn a_host_added_by_a_later_eval_becomes_pollable_without_a_restart() {
         &tailscale_bin,
         &dir.path().join("status.json"),
         &[
-            peer_json("nA1", "a", "a.example.ts.net", "127.0.0.2".parse().unwrap(), true),
-            peer_json("nB1", "b", "b.example.ts.net", "127.0.0.3".parse().unwrap(), true),
+            peer_json(
+                "nA1",
+                "a",
+                "a.example.ts.net",
+                "127.0.0.2".parse().unwrap(),
+                true,
+            ),
+            peer_json(
+                "nB1",
+                "b",
+                "b.example.ts.net",
+                "127.0.0.3".parse().unwrap(),
+                true,
+            ),
         ],
     );
 
     flake.set_response(&json!({ "a": flake_host("unstable", "a.example.ts.net") }));
-    refresh_hosts(repos.default_repo(), &flake.nix, &state_dir, Duration::from_secs(30)).await;
+    refresh_hosts(
+        repos.default_repo(),
+        &flake.nix,
+        &state_dir,
+        Duration::from_secs(30),
+        &OnlineSource::Tailscale,
+    )
+    .await;
     assert_eq!(repos.default_repo().hosts().len(), 1);
 
     let online = provider_from_config(&OnlineSource::Tailscale, &tailscale_bin, &[]).unwrap();
@@ -342,6 +378,7 @@ async fn a_host_added_by_a_later_eval_becomes_pollable_without_a_restart() {
         &flake.nix,
         &state_dir,
         Duration::from_secs(30),
+        &OnlineSource::Tailscale,
     )
     .await;
     assert_eq!(state.repos.default_repo().hosts().len(), 2);

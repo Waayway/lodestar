@@ -182,6 +182,12 @@ async fn built_hosts_are_found_on_the_store_and_failed_ones_get_the_log_tail() {
         "--no-link",
         "--print-out-paths",
         "--keep-going",
+        // The evaluations above wrote each `.drv` only to the server's own local store: without
+        // telling `nix build` where to find it, the builder's store cannot realise it at all
+        // ("don't know how to build these paths"). `--eval-store auto` has it copy the `.drv`
+        // (and the sources it needs) from the local store into the builder's store first.
+        "--eval-store",
+        "auto",
         "--store",
         STORE,
         // `nix build` realises already-evaluated derivations: no flake attribute, and so no

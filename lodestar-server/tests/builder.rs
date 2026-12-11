@@ -70,8 +70,8 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
 }
 
 /// The fake `nix`: `eval` prints the outPath of hosts a, b and c and fails for `broken`;
-/// `build` runs BUILD (like real Nix with a failed host: prints nothing, exits 1);
-/// `path-info` knows a and c; `store info` runs STORE.
+/// `copy` runs COPY (by default a no-op success); `build` runs BUILD (like real Nix with a
+/// failed host: prints nothing, exits 1); `path-info` knows a and c; `store info` runs STORE.
 const NIX: &str = r#"
 dir=$(dirname "$0")
 # Skip `--extra-experimental-features` and the restricted-evaluation options.
@@ -85,6 +85,10 @@ case "$1" in
       *'"c".config'*) printf '%s' /nix/store/cccccccccccccccccccccccccccccccc-nixos-system-c ;;
       *) echo "error: attribute 'broken' is broken" >&2; exit 1 ;;
     esac ;;
+  copy)
+    pwd > "$dir/copy.cwd"
+    printf '%s' "$NIX_SSHOPTS" > "$dir/copy.sshopts"
+    COPY ;;
   build)
     pwd > "$dir/build.cwd"
     printf '%s' "$NIX_SSHOPTS" > "$dir/build.sshopts"
@@ -103,9 +107,17 @@ esac
 const BUILD_FAILS: &str =
     r#"i=1; while [ $i -le 50 ]; do echo "log line $i" >&2; i=$((i+1)); done; exit 1"#;
 const STORE_ANSWERS: &str = "echo 'Store URL: ssh-ng://alice@example.com'";
+/// The default fake `nix copy`: succeeds, prints nothing.
+const COPY_OK: &str = "exit 0";
 
 fn nix(build: &str, store: &str) -> String {
-    NIX.replace("BUILD", build).replace("STORE", store)
+    nix_with_copy(COPY_OK, build, store)
+}
+
+fn nix_with_copy(copy: &str, build: &str, store: &str) -> String {
+    NIX.replace("COPY", copy)
+        .replace("BUILD", build)
+        .replace("STORE", store)
 }
 
 /// The fake `ssh`: stores its stdin.
@@ -168,12 +180,38 @@ async fn built_hosts_are_found_on_the_store_and_failed_ones_get_the_log_tail() {
     assert!(tail.ends_with("log line 50"), "{tail}");
 
     let calls = fixture.calls("nix");
+    let copy: Vec<&str> = calls
+        .split("\n\n")
+        .find(|call| call.contains("\ncopy\n"))
+        .unwrap()
+        .lines()
+        .collect();
     let build: Vec<&str> = calls
         .split("\n\n")
         .find(|call| call.contains("\nbuild\n"))
         .unwrap()
         .lines()
         .collect();
+    // The copy of the derivations into the builder store runs before the build that realises
+    // them there.
+    assert!(
+        calls.find("\ncopy\n").unwrap() < calls.find("\nbuild\n").unwrap(),
+        "{calls}"
+    );
+    let mut expected_copy = vec!["--extra-experimental-features", "nix-command flakes"];
+    expected_copy.extend(RESTRICTED_EVALUATION);
+    expected_copy.extend([
+        // The evaluations above wrote each `.drv` only to the server's own local store: without
+        // copying it (and the sources it needs) into the builder's store first, `nix build
+        // --store ssh-ng://…` cannot find it at all ("don't know how to build these paths").
+        "copy",
+        "--derivation",
+        "--to",
+        STORE,
+        PATH_A,
+        PATH_B,
+    ]);
+    assert_eq!(copy, expected_copy);
     let (target_a, target_b) = (format!("{PATH_A}^*"), format!("{PATH_B}^*"));
     let mut expected = vec!["--extra-experimental-features", "nix-command flakes"];
     expected.extend(RESTRICTED_EVALUATION);
@@ -182,12 +220,6 @@ async fn built_hosts_are_found_on_the_store_and_failed_ones_get_the_log_tail() {
         "--no-link",
         "--print-out-paths",
         "--keep-going",
-        // The evaluations above wrote each `.drv` only to the server's own local store: without
-        // telling `nix build` where to find it, the builder's store cannot realise it at all
-        // ("don't know how to build these paths"). `--eval-store auto` has it copy the `.drv`
-        // (and the sources it needs) from the local store into the builder's store first.
-        "--eval-store",
-        "auto",
         "--store",
         STORE,
         // `nix build` realises already-evaluated derivations: no flake attribute, and so no
@@ -197,8 +229,10 @@ async fn built_hosts_are_found_on_the_store_and_failed_ones_get_the_log_tail() {
     ]);
     assert_eq!(build, expected);
     assert!(
-        !build.iter().any(|argument| argument.starts_with(".#")),
-        "a build run with the builder's SSH key must never carry a flake attribute: {build:?}"
+        !copy.iter().any(|argument| argument.starts_with(".#"))
+            && !build.iter().any(|argument| argument.starts_with(".#")),
+        "a copy or build run with the builder's SSH key must never carry a flake attribute: \
+         {copy:?} {build:?}"
     );
     // Every evaluation uses the lock as committed, under restricted evaluation.
     for eval in nix_calls(&fixture, "eval") {
@@ -212,14 +246,19 @@ async fn built_hosts_are_found_on_the_store_and_failed_ones_get_the_log_tail() {
     }
     assert!(!calls.contains("--no-write-lock-file"), "{calls}");
     assert_eq!(
+        std::fs::read_to_string(fixture.path("copy.sshopts")).unwrap(),
+        "-i /run/keys/builder -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=10"
+    );
+    assert_eq!(
         std::fs::read_to_string(fixture.path("build.sshopts")).unwrap(),
         "-i /run/keys/builder -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=10"
     );
     // Nix exited 1: the store was asked once whether it answers, then about each path.
+    assert_eq!(nix_calls(&fixture, "copy").len(), 1);
     assert_eq!(nix_calls(&fixture, "store").len(), 1);
     assert_eq!(nix_calls(&fixture, "path-info").len(), 2);
     let flake = fixture.flake().canonicalize().unwrap();
-    for cwd in ["eval.cwd", "build.cwd"] {
+    for cwd in ["eval.cwd", "copy.cwd", "build.cwd"] {
         let recorded = std::fs::read_to_string(fixture.path(cwd)).unwrap();
         assert_eq!(Path::new(recorded.trim()).canonicalize().unwrap(), flake);
     }
@@ -254,6 +293,11 @@ async fn an_eval_failure_has_its_own_tail_and_is_not_built() {
         Some("error: attribute 'broken' is broken")
     );
     let calls = fixture.calls("nix");
+    let copy = calls
+        .split("\n\n")
+        .find(|call| call.contains("\ncopy\n"))
+        .unwrap();
+    assert!(!copy.contains("broken"), "{copy}");
     let build = calls
         .split("\n\n")
         .find(|call| call.contains("\nbuild\n"))
@@ -364,6 +408,54 @@ async fn a_store_that_does_not_answer_makes_every_host_unreachable() {
     expected.extend(["store", "info", "--store", STORE]);
     assert_eq!(probe[0].lines().collect::<Vec<_>>(), expected);
     assert!(nix_calls(&fixture, "path-info").is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_copy_fails_every_host_and_the_build_never_runs() {
+    let copy = r#"echo "error: copying path '/nix/store/x' failed" >&2; exit 1"#;
+    let fixture = fixture_with(
+        &nix_with_copy(copy, BUILD_FAILS, STORE_ANSWERS),
+        SSH,
+        Duration::from_secs(30),
+    );
+    let results = fixture
+        .builder
+        .build(&fixture.flake(), &[host("a", "linux"), host("b", "linux")])
+        .await;
+    for name in ["a", "b"] {
+        assert!(!results[name].ok);
+        assert!(!is_unreachable_reason(results[name].log_tail.as_deref()));
+        assert_eq!(
+            results[name].log_tail.as_deref(),
+            Some("error: copying path '/nix/store/x' failed")
+        );
+    }
+    assert!(nix_calls(&fixture, "build").is_empty());
+    assert!(!fixture.path("build.cwd").exists());
+}
+
+#[tokio::test]
+async fn a_store_that_does_not_answer_makes_every_host_unreachable_during_the_copy() {
+    let copy = r#"echo "error: cannot connect to 'alice@example.com'" >&2; exit 1"#;
+    let store = r#"echo "error: cannot connect to 'alice@example.com'" >&2; exit 1"#;
+    let fixture = fixture_with(
+        &nix_with_copy(copy, BUILD_FAILS, store),
+        SSH,
+        Duration::from_secs(30),
+    );
+    let results = fixture
+        .builder
+        .build(&fixture.flake(), &[host("a", "linux"), host("b", "linux")])
+        .await;
+    for name in ["a", "b"] {
+        assert!(!results[name].ok);
+        assert_eq!(
+            results[name].log_tail.as_deref(),
+            Some("builder unreachable: error: cannot connect to 'alice@example.com'")
+        );
+    }
+    assert_eq!(nix_calls(&fixture, "store").len(), 1);
+    assert!(nix_calls(&fixture, "build").is_empty());
 }
 
 #[tokio::test]

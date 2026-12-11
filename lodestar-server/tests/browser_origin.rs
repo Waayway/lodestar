@@ -13,7 +13,7 @@ use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use futures::StreamExt;
-use lodestar_server::config::ServerConfig;
+use lodestar_server::config::{ManagedHost, ServerConfig};
 use lodestar_server::db;
 use lodestar_server::mirror::Mirror;
 use lodestar_server::state::AppState;
@@ -27,7 +27,7 @@ struct Alice;
 
 #[async_trait::async_trait]
 impl OnlineProvider for Alice {
-    async fn peers(&self) -> HashMap<String, PeerInfo> {
+    async fn peers(&self, _hosts: &[ManagedHost]) -> HashMap<String, PeerInfo> {
         HashMap::new()
     }
     async fn whois(&self, _ip: IpAddr) -> Option<Identity> {

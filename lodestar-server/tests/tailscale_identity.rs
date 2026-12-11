@@ -321,8 +321,8 @@ async fn cli_provider_reports_managed_hosts_by_identity() {
     )
     .unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let cli = TailscaleCli::new(bin, vec![managed("laptop", Some("nREAL"), None)]);
-    let peers = cli.peers().await;
+    let cli = TailscaleCli::new(bin);
+    let peers = cli.peers(&[managed("laptop", Some("nREAL"), None)]).await;
     assert_eq!(peers.len(), 1, "{peers:?}");
     assert_eq!(peers["laptop"].addr, ip("100.64.0.2"));
 }

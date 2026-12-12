@@ -353,7 +353,9 @@ export function auditLine(e: AuditEvent): AuditLine {
     case "promote": {
       const commit = str(d.commit);
       const channel = str(d.channel) ?? "channel";
-      return { icon: "promote", title: `${channel} moved to ${commit ? shortRev(commit) : "?"}`, meta: `promote · ${e.actor}` };
+      const repo = str(d.repo);
+      const named = repo !== null ? `${repo}:${channel}` : channel;
+      return { icon: "promote", title: `${named} moved to ${commit ? shortRev(commit) : "?"}`, meta: `promote · ${e.actor}` };
     }
     default:
       return { icon: "other", title: e.host ? `${e.kind} on ${e.host}` : e.kind, meta: e.actor };

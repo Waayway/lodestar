@@ -68,12 +68,19 @@ export async function applyHost(host: string): Promise<ApplyHostResponse> {
   return (await request("POST", `/api/hosts/${enc(host)}/apply`)).json();
 }
 
-export async function applyChannel(channel: string): Promise<ApplyChannelResponse> {
-  return (await request("POST", `/api/channels/${enc(channel)}/apply`)).json();
+/** Without `repo`, the old unscoped route; with it, that repo's own route (design 6.2). */
+export async function applyChannel(channel: string, repo?: string): Promise<ApplyChannelResponse> {
+  const path =
+    repo === undefined
+      ? `/api/channels/${enc(channel)}/apply`
+      : `/api/repos/${enc(repo)}/channels/${enc(channel)}/apply`;
+  return (await request("POST", path)).json();
 }
 
-export async function promote(commit: string): Promise<void> {
-  await request("POST", "/api/promote", { commit });
+/** Without `repo`, the old unscoped route; with it, that repo's own route (design 6.2). */
+export async function promote(commit: string, repo?: string): Promise<void> {
+  const path = repo === undefined ? "/api/promote" : `/api/repos/${enc(repo)}/promote`;
+  await request("POST", path, { commit });
 }
 
 /** Tracked software with its latest release, the updater's inputs, and whether a run is going. */

@@ -54,12 +54,14 @@ export function BuildsList({ view, now }: { view: BuildsView; now: number }) {
   if (view.builds.length === 0) {
     return <EmptyState title="No builds yet">A build starts when a channel gets a new commit.</EmptyState>;
   }
+  const repos = new Set(view.builds.map((b) => b.repo).filter((r): r is string => r !== undefined));
+  const showRepo = repos.size > 1;
   return (
     <Section icon={Builds} title="Builds">
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {view.builds.map((b) => (
           <li key={b.commit}>
-            <BuildCard build={b} now={now} />
+            <BuildCard build={b} now={now} showRepo={showRepo} />
           </li>
         ))}
       </ul>
@@ -75,7 +77,7 @@ function buildKind(b: BuildView): BuildKind {
 }
 
 /** One commit: its state, the channels it belongs to, and every host's result. */
-function BuildCard({ build: b, now }: { build: BuildView; now: number }) {
+function BuildCard({ build: b, now, showRepo }: { build: BuildView; now: number; showRepo: boolean }) {
   const { retryBuild } = useActions();
   const kind = buildKind(b);
   const failed = b.hosts.filter((h) => !h.ok);
@@ -91,6 +93,14 @@ function BuildCard({ build: b, now }: { build: BuildView; now: number }) {
       <CardHeader>
         <div className="flex min-w-0 items-baseline gap-2">
           <CommitHash rev={b.commit} />
+          {showRepo && b.repo !== undefined && (
+            <span
+              data-repo-tag
+              className="border-line bg-chip text-muted shrink-0 rounded-sm border px-1.5 py-0.5 text-[10.5px] font-semibold tracking-label uppercase"
+            >
+              {b.repo}
+            </span>
+          )}
           <span className="text-muted min-w-0 truncate" title={b.subject ?? undefined}>
             {b.subject ?? "Commit not in the mirror"}
           </span>

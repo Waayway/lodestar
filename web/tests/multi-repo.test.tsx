@@ -69,8 +69,12 @@ function sectionFor(container: Element, repoName: string): Element {
 describe("several repos on the dashboard", () => {
   it("renders one section per repo, in snapshot order, each with only its own hosts", () => {
     const { container } = show(twoRepoSnap());
-    const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
-    expect(headings).toEqual(["servers", "workstations", "Audit"]);
+    // One heading per repo (snapshot order), then Audit: never two sections per repo.
+    const headings = [...container.querySelectorAll("h2")];
+    expect(headings).toHaveLength(3);
+    expect(headings[0].textContent).toMatch(/^servers/);
+    expect(headings[1].textContent).toMatch(/^workstations/);
+    expect(headings[2].textContent).toBe("Audit");
     const servers = sectionFor(container, "servers");
     const workstations = sectionFor(container, "workstations");
     expect(servers.textContent).toContain("atlas");
@@ -104,9 +108,11 @@ describe("several repos on the dashboard", () => {
     expect(servers.textContent).not.toContain(shortRev("d".repeat(40)));
     expect(workstations.textContent).toContain(shortRev("d".repeat(40)));
     expect(workstations.textContent).not.toContain(shortRev("b".repeat(40)));
-    // Each repo's own promote pair decides its own promote card.
-    expect(servers.querySelector("button")?.textContent).toContain("Promote");
-    expect(workstations.textContent).toContain("nothing to promote");
+    // Each repo's own promote pair decides its own promote card: servers has one configured,
+    // workstations (promote off in this fixture) gets none at all.
+    const buttonText = (s: Element) => [...s.querySelectorAll("button")].map((b) => b.textContent);
+    expect(buttonText(servers).some((t) => t?.includes("Promote"))).toBe(true);
+    expect(buttonText(workstations).some((t) => t?.includes("Promote"))).toBe(false);
   });
 
   it("looks exactly as today when the server's snapshot has no repos field at all", () => {

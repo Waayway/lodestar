@@ -56,7 +56,7 @@ export function reduceSnapshot(s: Snapshot | null, a: Action): Snapshot | null {
 }
 
 const headsKey = (channels: ChannelView[]) =>
-  channels.map((c) => `${c.name}=${c.head ?? ""}`).join(" ");
+  channels.map((c) => `${c.repo ?? ""}:${c.name}=${c.head ?? ""}`).join(" ");
 
 /** The apply whose log is open in the sheet, and what we hold of that log. */
 export type OpenLog = LogWatch & FetchState & { log: HeldLog | null; error: string | null };
@@ -70,9 +70,13 @@ export type Actions = {
   /** Sends "apply newest" to one host; toasts the outcome. */
   applyHost: (host: string) => Promise<void>;
   /** Sends "apply newest" to every host on a channel; toasts the outcome. */
-  applyChannel: (channel: string) => Promise<void>;
-  /** Promotes `commit` along `pair`. True when it was pushed (the dialog closes then). */
-  promote: (commit: string, pair: PromoteChannels) => Promise<boolean>;
+  applyChannel: (channel: string, repo?: string) => Promise<void>;
+  /**
+   * Promotes `commit` along `pair`. `repo` names the route when several repos exist (its own
+   * card posts to its own repo's route); without it, the old unscoped route. True when it was
+   * pushed (the dialog closes then).
+   */
+  promote: (commit: string, pair: PromoteChannels, repo?: string) => Promise<boolean>;
   /** Starts an updater run ("Check now") and refreshes the updates panel; toasts a failure. */
   runUpdates: () => Promise<void>;
   /** Retries the failed hosts of a commit's build on the builder; toasts the outcome. */
@@ -377,9 +381,9 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
           fail(`Apply on ${host} failed`, e);
         }
       },
-      async applyChannel(channel) {
+      async applyChannel(channel, repo) {
         try {
-          const r = await client.applyChannel(channel);
+          const r = await client.applyChannel(channel, repo);
           const notes = Object.entries(r.agent_status)
             .map(([host, s]) => agentStatusText(host, s))
             .filter((n): n is string => n !== null);
@@ -401,9 +405,9 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
           fail(`Apply to ${channel} failed`, e);
         }
       },
-      async promote(commit, pair) {
+      async promote(commit, pair, repo) {
         try {
-          await client.promote(commit);
+          await client.promote(commit, repo);
           toast.success(`${pair.to} moved to ${shortRev(commit)}`);
           return true;
         } catch (e) {

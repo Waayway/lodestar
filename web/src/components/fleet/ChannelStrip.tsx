@@ -14,11 +14,14 @@ export function ChannelStrip({
   channels,
   pair,
   candidate,
+  repo,
 }: {
   channels: ChannelView[];
   pair: PromoteChannels | null;
   /** The commit on `pair.from` that `pair.to` can fast-forward to, if any. */
   candidate: string | null;
+  /** Which repo's own route the Promote button posts to; unset for the old unscoped route. */
+  repo?: string;
 }) {
   const from = pair && channels.find((c) => c.name === pair.from);
   const to = pair && channels.find((c) => c.name === pair.to);
@@ -35,7 +38,7 @@ export function ChannelStrip({
           <Head channel={from} pair={pair} />
           <Arrow />
           {candidate !== null ? (
-            <PromoteDialog candidate={candidate} pair={pair} channels={channels} />
+            <PromoteDialog candidate={candidate} pair={pair} channels={channels} repo={repo} />
           ) : (
             <span className="text-faint text-[11.5px]">nothing to promote</span>
           )}
@@ -44,7 +47,7 @@ export function ChannelStrip({
         </>
       )}
       {rest.map((c, i) => (
-        <span key={c.name} className="inline-flex items-center gap-2.5">
+        <span key={`${c.repo ?? ""}:${c.name}`} className="inline-flex items-center gap-2.5">
           {(paired || i > 0) && <Separator />}
           <Head channel={c} pair={pair} />
         </span>

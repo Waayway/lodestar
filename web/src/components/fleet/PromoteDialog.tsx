@@ -27,11 +27,14 @@ export function PromoteDialog({
   candidate,
   pair,
   channels,
+  repo,
 }: {
   /** The commit on `pair.from` that `pair.to` can fast-forward to. */
   candidate: string;
   pair: PromoteChannels;
   channels: ChannelView[];
+  /** Which repo's own route this posts to; unset for the old unscoped route. */
+  repo?: string;
 }) {
   const { promote } = useActions();
   const act = useActPermission();
@@ -47,7 +50,7 @@ export function PromoteDialog({
     if (target === null) return;
     setSending(true);
     try {
-      if (await promote(target.commit, pair)) setTarget(null);
+      if (await promote(target.commit, pair, repo)) setTarget(null);
     } finally {
       setSending(false);
     }

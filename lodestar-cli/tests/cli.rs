@@ -882,7 +882,7 @@ async fn promote_picks_the_only_repo() {
     assert!(out.contains("stable promoted to"), "{out}");
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, "/api/promote");
+    assert_eq!(calls[0].0, "/api/repos/default/promote");
     assert_eq!(calls[0].1["commit"], commit);
 }
 

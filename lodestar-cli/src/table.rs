@@ -1,18 +1,21 @@
 use std::io::Write;
 
-/// Writes `head` and `rows` as left-aligned columns separated by two spaces.
-pub(crate) fn write_table<const N: usize>(
+/// Writes `head` and `rows` as left-aligned columns separated by two spaces. `head`'s length
+/// decides the column count; every row must have the same length (a column that is only
+/// sometimes shown, like `status`'s REPO column, is a decision the caller makes before
+/// building `rows`, not something this function varies).
+pub(crate) fn write_table(
     out: &mut impl Write,
-    head: [&str; N],
-    rows: &[[String; N]],
+    head: &[&str],
+    rows: &[Vec<String>],
 ) -> std::io::Result<()> {
-    let mut widths = head.map(str::len);
+    let mut widths: Vec<usize> = head.iter().map(|cell| cell.len()).collect();
     for row in rows {
         for (index, cell) in row.iter().enumerate() {
             widths[index] = widths[index].max(cell.chars().count());
         }
     }
-    let line = |cells: Vec<&str>| {
+    let line = |cells: &[&str]| {
         cells
             .iter()
             .enumerate()
@@ -20,13 +23,10 @@ pub(crate) fn write_table<const N: usize>(
             .collect::<Vec<_>>()
             .join("  ")
     };
-    writeln!(out, "{}", line(head.to_vec()).trim_end())?;
+    writeln!(out, "{}", line(head).trim_end())?;
     for row in rows {
-        writeln!(
-            out,
-            "{}",
-            line(row.iter().map(String::as_str).collect()).trim_end()
-        )?;
+        let cells: Vec<&str> = row.iter().map(String::as_str).collect();
+        writeln!(out, "{}", line(&cells).trim_end())?;
     }
     Ok(())
 }

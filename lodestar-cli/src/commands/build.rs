@@ -1,5 +1,6 @@
 //! `lodestar build status` and `lodestar build retry <commit>`.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -32,7 +33,11 @@ fn now() -> i64 {
 async fn status(client: &Client, out: &mut impl Write) -> Result<i32> {
     let channels: Vec<ChannelView> = client.get("/api/builds").await?;
     let now = now();
-    let rows: Vec<[String; 5]> = channels
+    // Several repos only once the channels themselves name more than one (design 6.3); unlike
+    // `status`, this never needs its own `/api/snapshot` round trip.
+    let repo_names: BTreeSet<&str> = channels.iter().filter_map(|c| c.repo.as_deref()).collect();
+    let several_repos = repo_names.len() > 1;
+    let rows: Vec<Vec<String>> = channels
         .iter()
         .map(|channel| {
             let commit = channel
@@ -41,8 +46,11 @@ async fn status(client: &Client, out: &mut impl Write) -> Result<i32> {
                 .map(|build| build.commit.as_str())
                 .or(channel.head.as_deref());
             let build = channel.build.as_ref();
-            [
-                channel.name.clone(),
+            let mut row = vec![channel.name.clone()];
+            if several_repos {
+                row.push(channel.repo.clone().unwrap_or_default());
+            }
+            row.extend([
                 commit.map_or("-".into(), |commit| {
                     commit[..commit.len().min(7)].to_string()
                 }),
@@ -53,14 +61,16 @@ async fn status(client: &Client, out: &mut impl Write) -> Result<i32> {
                 build
                     .and_then(|build| build.finished_at)
                     .map_or("-".into(), |at| age(now - at)),
-            ]
+            ]);
+            row
         })
         .collect();
-    write_table(
-        out,
-        ["CHANNEL", "COMMIT", "STATE", "FAILED HOSTS", "AGE"],
-        &rows,
-    )?;
+    let mut head = vec!["CHANNEL"];
+    if several_repos {
+        head.push("REPO");
+    }
+    head.extend(["COMMIT", "STATE", "FAILED HOSTS", "AGE"]);
+    write_table(out, &head, &rows)?;
     Ok(0)
 }
 

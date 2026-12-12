@@ -46,11 +46,14 @@ async fn heads(repo: &Repo) -> BTreeMap<String, String> {
 
 pub async fn repo_views(state: &AppState) -> Vec<RepoView> {
     join_all(state.repos.iter().map(|repo| async move {
+        let (heads, promote_candidate) = tokio::join!(heads(repo), repo.mirror.promote_candidate());
         RepoView {
             name: repo.name.clone(),
             hosts: repo.hosts().len() as u32,
             state: state_line(repo),
-            heads: heads(repo).await,
+            heads,
+            promote: repo.mirror.promote_channels().cloned(),
+            promote_candidate,
         }
     }))
     .await

@@ -22,6 +22,10 @@ pub enum Command {
         /// Rebuild every host on this channel instead.
         #[arg(long, conflicts_with = "host")]
         channel: Option<String>,
+        /// Which repo's channel to rebuild; needed only when several repos have a channel of
+        /// this name.
+        #[arg(long, requires = "channel")]
+        repo: Option<String>,
         /// Wait for the apply to finish; exit 0 only if it succeeded. Keeps retrying while the
         /// server is unreachable (e.g. restarting because the apply switched its host).
         #[arg(long)]
@@ -38,6 +42,9 @@ pub enum Command {
     /// Fast-forward the server's promote target channel to the candidate from its source
     /// channel (the pair is configured on the server; `status` shows the channels).
     Promote {
+        /// Which repo to promote; needed only when several repos have promote on.
+        #[arg(long)]
+        repo: Option<String>,
         /// Actually promote (otherwise only show the candidate).
         #[arg(long)]
         yes: bool,

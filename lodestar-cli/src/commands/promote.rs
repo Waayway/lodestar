@@ -8,7 +8,12 @@ use serde_json::json;
 use crate::client::Client;
 use crate::display::short;
 
-pub(super) async fn promote(client: &Client, yes: bool, out: &mut impl Write) -> Result<i32> {
+pub(super) async fn promote(
+    client: &Client,
+    _repo: Option<String>,
+    yes: bool,
+    out: &mut impl Write,
+) -> Result<i32> {
     let snapshot = client.snapshot().await?;
     let Some(pair) = snapshot.promote.clone() else {
         bail!("promote is disabled on this server");

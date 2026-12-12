@@ -14,6 +14,7 @@ pub async fn run(client: &Client, command: Command, out: &mut impl Write) -> Res
         Command::Rebuild {
             host,
             channel,
+            repo,
             wait,
             timeout,
         } => {
@@ -21,6 +22,7 @@ pub async fn run(client: &Client, command: Command, out: &mut impl Write) -> Res
                 client,
                 host,
                 channel,
+                repo,
                 wait,
                 Duration::from_secs(timeout),
                 out,
@@ -28,7 +30,7 @@ pub async fn run(client: &Client, command: Command, out: &mut impl Write) -> Res
             .await
         }
         Command::Log { host, apply_id } => log::log(client, host, apply_id, out).await,
-        Command::Promote { yes } => promote::promote(client, yes, out).await,
+        Command::Promote { repo, yes } => promote::promote(client, repo, yes, out).await,
         Command::Updates { action } => updates::updates(client, action, out).await,
         Command::Build { action } => build::build(client, action, out).await,
         Command::Audit { limit } => audit::audit(client, limit, out).await,

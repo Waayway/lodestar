@@ -23,6 +23,7 @@ fn rebuild(host: &str, wait: bool) -> Command {
     Command::Rebuild {
         host: Some(host.into()),
         channel: None,
+        repo: None,
         wait,
         timeout: 30,
     }
@@ -127,7 +128,14 @@ fn explicit_server_wins() {
 #[tokio::test]
 async fn promote_reports_the_configured_pair() {
     let (_demo_handle, client) = start().await;
-    let (code, out) = go(&client, Command::Promote { yes: false }).await;
+    let (code, out) = go(
+        &client,
+        Command::Promote {
+            repo: None,
+            yes: false,
+        },
+    )
+    .await;
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("unstable -> stable"), "{out}");
     assert!(out.contains("move stable"), "{out}");
@@ -155,6 +163,7 @@ async fn waiting_rebuild(
         let command = Command::Rebuild {
             host: Some("desktop".into()),
             channel: None,
+            repo: None,
             wait: true,
             timeout,
         };
@@ -622,9 +631,14 @@ async fn slow_apply_server(channels: Vec<lodestar_proto::ChannelView>, delay: Du
 }
 
 fn rebuild_channel(channel: &str) -> Command {
+    rebuild_channel_repo(channel, None)
+}
+
+fn rebuild_channel_repo(channel: &str, repo: Option<&str>) -> Command {
     Command::Rebuild {
         host: None,
         channel: Some(channel.into()),
+        repo: repo.map(String::from),
         wait: false,
         timeout: 30,
     }
@@ -686,4 +700,427 @@ async fn an_apply_waits_for_the_build_past_the_request_timeout() {
         assert_eq!(code, 0, "{out}");
         assert!(!out.contains("waiting for the build"), "{out}");
     }
+}
+
+// --- Repo-aware fixtures (design 6.3, PR 8: the CLI knows the repo) ---
+
+fn repo_view(
+    name: &str,
+    promote: Option<(&str, &str)>,
+    candidate: Option<String>,
+) -> lodestar_proto::RepoView {
+    lodestar_proto::RepoView {
+        name: name.into(),
+        hosts: 1,
+        state: "ok".into(),
+        heads: std::collections::BTreeMap::new(),
+        promote: promote.map(|(from, to)| lodestar_proto::PromoteChannels {
+            from: from.into(),
+            to: to.into(),
+        }),
+        promote_candidate: candidate,
+    }
+}
+
+fn channel_view_for(
+    name: &str,
+    repo: &str,
+    head: Option<String>,
+    head_subject: Option<String>,
+) -> lodestar_proto::ChannelView {
+    lodestar_proto::ChannelView {
+        name: name.into(),
+        repo: Some(repo.into()),
+        head,
+        head_subject,
+        build: None,
+    }
+}
+
+fn host_view(name: &str, repo: Option<&str>, channel: &str) -> lodestar_proto::HostView {
+    serde_json::from_value(serde_json::json!({
+        "name": name, "repo": repo, "os": "nixos", "role": null, "location": null,
+        "channel": channel, "online": "on", "last_seen": null, "running": null,
+        "running_dirty": false, "behind": null, "checkout": null, "last_apply": null,
+        "desired_apply_id": null, "last_activation": null, "versions": {}
+    }))
+    .unwrap()
+}
+
+fn snapshot_with(
+    repos: Vec<lodestar_proto::RepoView>,
+    channels: Vec<lodestar_proto::ChannelView>,
+    hosts: Vec<lodestar_proto::HostView>,
+) -> lodestar_proto::Snapshot {
+    lodestar_proto::Snapshot {
+        hosts,
+        channels,
+        repos,
+        promote_candidate: None,
+        promote: None,
+        viewer: "alice".into(),
+        demo: false,
+        services: Vec::new(),
+    }
+}
+
+/// A fake server for repo-aware CLI tests: `GET /api/snapshot` and `/api/builds` answer the
+/// given values; every `POST` under `/api/promote`, `/api/repos/{repo}/promote`,
+/// `/api/channels/{channel}/apply` and `/api/repos/{repo}/channels/{channel}/apply` records its
+/// path and body and answers a generic success.
+async fn repo_aware_server(
+    snapshot: lodestar_proto::Snapshot,
+    builds: Vec<lodestar_proto::ChannelView>,
+) -> (
+    Client,
+    std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>,
+) {
+    use std::sync::{Arc, Mutex};
+    let calls: Arc<Mutex<Vec<(String, serde_json::Value)>>> = Arc::new(Mutex::new(Vec::new()));
+
+    let snapshot_route = axum::routing::get(move || {
+        let snapshot = snapshot.clone();
+        async move { axum::Json(snapshot) }
+    });
+    let builds_route = axum::routing::get(move || {
+        let builds = builds.clone();
+        async move { axum::Json(builds) }
+    });
+    let promote_calls = calls.clone();
+    let promote_route =
+        axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+            let calls = promote_calls.clone();
+            async move {
+                calls.lock().unwrap().push(("/api/promote".into(), body));
+                axum::Json(serde_json::json!({ "commit": "ignored" }))
+            }
+        });
+    let repo_promote_calls = calls.clone();
+    let repo_promote_route = axum::routing::post(
+        move |axum::extract::Path(repo): axum::extract::Path<String>,
+              axum::Json(body): axum::Json<serde_json::Value>| {
+            let calls = repo_promote_calls.clone();
+            async move {
+                calls
+                    .lock()
+                    .unwrap()
+                    .push((format!("/api/repos/{repo}/promote"), body));
+                axum::Json(serde_json::json!({ "commit": "ignored" }))
+            }
+        },
+    );
+    let channel_apply_calls = calls.clone();
+    let channel_apply_route = axum::routing::post(
+        move |axum::extract::Path(channel): axum::extract::Path<String>,
+              axum::Json(body): axum::Json<serde_json::Value>| {
+            let calls = channel_apply_calls.clone();
+            async move {
+                calls
+                    .lock()
+                    .unwrap()
+                    .push((format!("/api/channels/{channel}/apply"), body));
+                axum::Json(serde_json::json!({ "apply_ids": {}, "agent_status": {} }))
+            }
+        },
+    );
+    let repo_channel_apply_calls = calls.clone();
+    let repo_channel_apply_route = axum::routing::post(
+        move |axum::extract::Path((repo, channel)): axum::extract::Path<(String, String)>,
+              axum::Json(body): axum::Json<serde_json::Value>| {
+            let calls = repo_channel_apply_calls.clone();
+            async move {
+                calls
+                    .lock()
+                    .unwrap()
+                    .push((format!("/api/repos/{repo}/channels/{channel}/apply"), body));
+                axum::Json(serde_json::json!({ "apply_ids": {}, "agent_status": {} }))
+            }
+        },
+    );
+    let app = axum::Router::new()
+        .route("/api/snapshot", snapshot_route)
+        .route("/api/builds", builds_route)
+        .route("/api/promote", promote_route)
+        .route("/api/repos/{repo}/promote", repo_promote_route)
+        .route("/api/channels/{channel}/apply", channel_apply_route)
+        .route(
+            "/api/repos/{repo}/channels/{channel}/apply",
+            repo_channel_apply_route,
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (Client::new(&format!("http://{addr}")), calls)
+}
+
+#[tokio::test]
+async fn promote_picks_the_only_repo() {
+    let commit = "abcdef0123456789abcdef0123456789abcdef01".to_string();
+    let snapshot = snapshot_with(
+        vec![repo_view(
+            "default",
+            Some(("unstable", "stable")),
+            Some(commit.clone()),
+        )],
+        vec![channel_view_for(
+            "unstable",
+            "default",
+            Some(commit.clone()),
+            Some("a commit".into()),
+        )],
+        Vec::new(),
+    );
+    let (client, calls) = repo_aware_server(snapshot, Vec::new()).await;
+    let command = Command::Promote {
+        repo: None,
+        yes: true,
+    };
+    let (code, out) = go(&client, command).await;
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("unstable -> stable"), "{out}");
+    assert!(out.contains("a commit"), "{out}");
+    assert!(out.contains("stable promoted to"), "{out}");
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "/api/promote");
+    assert_eq!(calls[0].1["commit"], commit);
+}
+
+#[tokio::test]
+async fn promote_with_two_repos_needs_repo() {
+    let snapshot = snapshot_with(
+        vec![
+            repo_view(
+                "servers",
+                Some(("unstable", "stable")),
+                Some("a".repeat(40)),
+            ),
+            repo_view(
+                "workstations",
+                Some(("unstable", "stable")),
+                Some("b".repeat(40)),
+            ),
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
+    let (client, _) = repo_aware_server(snapshot, Vec::new()).await;
+    let mut out = Vec::new();
+    let error = run(
+        &client,
+        Command::Promote {
+            repo: None,
+            yes: false,
+        },
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("promote is on in repos servers, workstations: add --repo"),
+        "{error:#}"
+    );
+}
+
+#[tokio::test]
+async fn promote_repo_flag_promotes_that_repo() {
+    let candidate = "b".repeat(40);
+    let snapshot = snapshot_with(
+        vec![
+            repo_view(
+                "servers",
+                Some(("unstable", "stable")),
+                Some("a".repeat(40)),
+            ),
+            repo_view(
+                "workstations",
+                Some(("unstable", "stable")),
+                Some(candidate.clone()),
+            ),
+        ],
+        vec![channel_view_for(
+            "unstable",
+            "workstations",
+            Some(candidate.clone()),
+            Some("ws change".into()),
+        )],
+        Vec::new(),
+    );
+    let (client, calls) = repo_aware_server(snapshot, Vec::new()).await;
+    let command = Command::Promote {
+        repo: Some("workstations".into()),
+        yes: true,
+    };
+    let (code, out) = go(&client, command).await;
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("ws change"), "{out}");
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].0, "/api/repos/workstations/promote");
+    assert_eq!(calls[0].1["commit"], candidate);
+}
+
+#[tokio::test]
+async fn promote_unknown_repo_lists_the_repos() {
+    let snapshot = snapshot_with(
+        vec![
+            repo_view("servers", None, None),
+            repo_view("workstations", None, None),
+        ],
+        Vec::new(),
+        Vec::new(),
+    );
+    let (client, _) = repo_aware_server(snapshot, Vec::new()).await;
+    let mut out = Vec::new();
+    let error = run(
+        &client,
+        Command::Promote {
+            repo: Some("bogus".into()),
+            yes: false,
+        },
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    let message = format!("{error:#}");
+    assert!(message.contains("unknown repo bogus"), "{message}");
+    assert!(
+        message.contains("servers") && message.contains("workstations"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
+async fn rebuild_channel_needs_repo_when_ambiguous() {
+    let snapshot = snapshot_with(
+        vec![
+            repo_view("servers", None, None),
+            repo_view("workstations", None, None),
+        ],
+        vec![
+            channel_view_for("unstable", "servers", None, None),
+            channel_view_for("unstable", "workstations", None, None),
+        ],
+        Vec::new(),
+    );
+    let (client, _) = repo_aware_server(snapshot, Vec::new()).await;
+    let mut out = Vec::new();
+    let error = run(&client, rebuild_channel("unstable"), &mut out)
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}")
+            .contains("channel unstable is in repos servers, workstations: add --repo"),
+        "{error:#}"
+    );
+}
+
+#[tokio::test]
+async fn rebuild_channel_repo_flag() {
+    let snapshot = snapshot_with(
+        vec![
+            repo_view("servers", None, None),
+            repo_view("workstations", None, None),
+        ],
+        vec![
+            channel_view_for("unstable", "servers", None, None),
+            channel_view_for("unstable", "workstations", None, None),
+        ],
+        Vec::new(),
+    );
+    let (client, calls) = repo_aware_server(snapshot, Vec::new()).await;
+    let command = rebuild_channel_repo("unstable", Some("workstations"));
+    let (code, out) = go(&client, command).await;
+    assert_eq!(code, 0, "{out}");
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        calls[0].0,
+        "/api/repos/workstations/channels/unstable/apply"
+    );
+}
+
+#[tokio::test]
+async fn status_has_repo_column_only_with_several_repos() {
+    let snapshot = snapshot_with(
+        vec![
+            repo_view("servers", None, None),
+            repo_view("workstations", None, None),
+        ],
+        Vec::new(),
+        vec![
+            host_view("prod", Some("servers"), "stable"),
+            host_view("ws1", Some("workstations"), "unstable"),
+        ],
+    );
+    let (client, _) = repo_aware_server(snapshot, Vec::new()).await;
+    let (code, out) = go(&client, Command::Status).await;
+    assert_eq!(code, 0, "{out}");
+    let head: Vec<&str> = out.lines().next().unwrap().split_whitespace().collect();
+    assert_eq!(head[0], "HOST");
+    assert_eq!(head[1], "REPO");
+    assert!(
+        out.lines()
+            .any(|line| line.starts_with("prod") && line.contains("servers")),
+        "{out}"
+    );
+    assert!(
+        out.lines()
+            .any(|line| line.starts_with("ws1") && line.contains("workstations")),
+        "{out}"
+    );
+}
+
+#[tokio::test]
+async fn status_warns_per_repo_error() {
+    let mut broken = repo_view("flaky", None, None);
+    broken.state = "no host list: eval timed out".into();
+    let snapshot = snapshot_with(
+        vec![repo_view("default", None, None), broken],
+        Vec::new(),
+        Vec::new(),
+    );
+    let (client, _) = repo_aware_server(snapshot, Vec::new()).await;
+    let (code, out) = go(&client, Command::Status).await;
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("warning: repo flaky: no host list: eval timed out"),
+        "{out}"
+    );
+}
+
+/// A server whose `/api/snapshot` JSON predates `repos` (the key is absent, not even `[]`):
+/// the exact shape a pre-PR-6 `lodestar-server` sends.
+async fn old_server_without_repos_field() -> Client {
+    let app = axum::Router::new().route(
+        "/api/snapshot",
+        axum::routing::get(|| async {
+            concat!(
+                "{\"hosts\":[],\"channels\":[],",
+                "\"promote_candidate\":\"abcdef0123456789abcdef0123456789abcdef01\",",
+                "\"promote\":{\"from\":\"unstable\",\"to\":\"stable\"},",
+                "\"viewer\":\"alice\",\"demo\":false,\"services\":[]}"
+            )
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Client::new(&format!("http://{addr}"))
+}
+
+#[tokio::test]
+async fn old_server_missing_repos_field_promotes_as_before() {
+    let client = old_server_without_repos_field().await;
+    let (code, out) = go(
+        &client,
+        Command::Promote {
+            repo: None,
+            yes: false,
+        },
+    )
+    .await;
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("unstable -> stable"), "{out}");
+    assert!(out.contains("re-run with --yes"), "{out}");
 }

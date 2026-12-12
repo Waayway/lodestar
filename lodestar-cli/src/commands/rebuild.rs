@@ -59,6 +59,7 @@ pub(super) async fn rebuild(
     client: &Client,
     host: Option<String>,
     channel: Option<String>,
+    _repo: Option<String>,
     wait: bool,
     timeout: Duration,
     out: &mut impl Write,

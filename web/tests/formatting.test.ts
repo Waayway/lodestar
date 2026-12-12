@@ -378,6 +378,17 @@ describe("auditLine", () => {
       meta: "alice@example.com",
     });
   });
+  it("promote names repo:channel when the details carry a repo", () => {
+    expect(
+      auditLine(
+        ev({
+          kind: "promote",
+          host: null,
+          details: { commit: REV, previous: null, channel: "stable", repo: "servers" },
+        }),
+      ),
+    ).toEqual({ icon: "promote", title: "servers:stable moved to 0123456", meta: "promote · alice@example.com" });
+  });
 });
 
 describe("hostTone and needs attention", () => {

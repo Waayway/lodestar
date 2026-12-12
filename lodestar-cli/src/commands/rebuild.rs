@@ -1,6 +1,6 @@
 //! `lodestar rebuild`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::time::Duration;
 
@@ -25,13 +25,16 @@ fn agent_note(host: &str, status: &str) -> String {
 
 /// The commit an apply on `channel` (of `host`, when given) will wait for: the channel is
 /// building, or the gate is on (some channel has a build) and the channel's head has no result
-/// yet. `None` when nothing is known or nothing waits (darwin hosts never wait).
+/// yet. `None` when nothing is known or nothing waits (darwin hosts never wait). `repo` narrows
+/// the channel match to that repo's own entry when the channel name is shared (design 6.3); it
+/// is ignored for a host whose own repo is unknown (an old server).
 async fn awaited_build(
     client: &Client,
     host: Option<&str>,
     channel: Option<&str>,
+    repo: Option<&str>,
 ) -> Option<String> {
-    let channel = match host {
+    let (channel, repo) = match host {
         Some(host) => {
             let snapshot = client.snapshot().await.ok()?;
             let view = snapshot
@@ -41,13 +44,15 @@ async fn awaited_build(
             if view.os == "darwin" {
                 return None;
             }
-            view.channel
+            (view.channel, view.repo)
         }
-        None => channel?.to_string(),
+        None => (channel?.to_string(), repo.map(String::from)),
     };
     let channels: Vec<ChannelView> = client.get("/api/builds").await.ok()?;
     let gate_on = channels.iter().any(|view| view.build.is_some());
-    let view = channels.into_iter().find(|view| view.name == channel)?;
+    let view = channels
+        .into_iter()
+        .find(|view| view.name == channel && (repo.is_none() || view.repo == repo))?;
     match view.build {
         Some(build) if build.state == "building" => Some(build.commit),
         None if gate_on => view.head,
@@ -55,19 +60,57 @@ async fn awaited_build(
     }
 }
 
+/// The repo to scope `--channel <channel>` to: `repo` when given; otherwise `None` when the
+/// old, unscoped route already resolves it (an old server, or at most one repo has hosts on
+/// this channel); an error when several repos have hosts on it and `repo` was not given
+/// (design 6.3).
+async fn resolve_channel_repo(
+    client: &Client,
+    channel: &str,
+    repo: Option<String>,
+) -> Result<Option<String>> {
+    if repo.is_some() {
+        return Ok(repo);
+    }
+    let snapshot = client.snapshot().await?;
+    let repos: BTreeSet<&str> = snapshot
+        .channels
+        .iter()
+        .filter(|view| view.name == channel)
+        .filter_map(|view| view.repo.as_deref())
+        .collect();
+    if repos.len() <= 1 {
+        return Ok(None);
+    }
+    bail!(
+        "channel {channel} is in repos {}: add --repo",
+        repos.into_iter().collect::<Vec<_>>().join(", ")
+    );
+}
+
 pub(super) async fn rebuild(
     client: &Client,
     host: Option<String>,
     channel: Option<String>,
-    _repo: Option<String>,
+    repo: Option<String>,
     wait: bool,
     timeout: Duration,
     out: &mut impl Write,
 ) -> Result<i32> {
     // host name -> apply id
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
+    let resolved_repo = match &channel {
+        Some(name) => resolve_channel_repo(client, name, repo).await?,
+        None => None,
+    };
     if host.is_some() != channel.is_some()
-        && let Some(commit) = awaited_build(client, host.as_deref(), channel.as_deref()).await
+        && let Some(commit) = awaited_build(
+            client,
+            host.as_deref(),
+            channel.as_deref(),
+            resolved_repo.as_deref(),
+        )
+        .await
     {
         let short = commit.get(..7).unwrap_or(&commit);
         writeln!(out, "waiting for the build of {short} on the builder…")?;
@@ -90,9 +133,11 @@ pub(super) async fn rebuild(
             ids.insert(host, id.to_string());
         }
         (None, Some(channel)) => {
-            let response = client
-                .post_apply(&format!("/api/channels/{channel}/apply"), json!({}))
-                .await?;
+            let path = match &resolved_repo {
+                Some(name) => format!("/api/repos/{name}/channels/{channel}/apply"),
+                None => format!("/api/channels/{channel}/apply"),
+            };
+            let response = client.post_apply(&path, json!({})).await?;
             let apply_ids = response["apply_ids"]
                 .as_object()
                 .context("response has no apply_ids")?;

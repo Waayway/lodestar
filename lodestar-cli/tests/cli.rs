@@ -531,6 +531,44 @@ async fn build_status_prints_a_table() {
     );
 }
 
+/// `build status` gains the same REPO column as `status`, gated the same way (design 6.3), but
+/// reads it off the channels themselves (`/api/builds` already returns them) rather than a
+/// separate `/api/snapshot` call.
+#[tokio::test]
+async fn build_status_has_repo_column_with_several_repos() {
+    let (client, _) = builds_server(
+        vec![
+            channel_view_for("unstable", "servers", None, None),
+            channel_view_for("unstable", "workstations", None, None),
+        ],
+        (200, serde_json::json!({})),
+    )
+    .await;
+    let (code, out) = go(
+        &client,
+        Command::Build {
+            action: BuildAction::Status,
+        },
+    )
+    .await;
+    assert_eq!(code, 0, "{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0].split_whitespace().collect::<Vec<_>>(),
+        [
+            "CHANNEL", "REPO", "COMMIT", "STATE", "FAILED", "HOSTS", "AGE"
+        ]
+    );
+    assert!(
+        lines[1].starts_with("unstable") && lines[1].contains("servers"),
+        "{out}"
+    );
+    assert!(
+        lines[2].starts_with("unstable") && lines[2].contains("workstations"),
+        "{out}"
+    );
+}
+
 #[tokio::test]
 async fn build_retry_reports_the_hosts() {
     let commit = "a".repeat(40);

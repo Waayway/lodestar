@@ -35,7 +35,7 @@ fn now() -> i64 {
 async fn table(client: &Client, out: &mut impl Write) -> Result<i32> {
     let view: UpdatesView = client.get("/api/updates").await?;
     let now = now();
-    let rows: Vec<[String; 5]> = view
+    let rows: Vec<Vec<String>> = view
         .software
         .iter()
         .map(|software| {
@@ -44,7 +44,7 @@ async fn table(client: &Client, out: &mut impl Write) -> Result<i32> {
                 .iter()
                 .find(|input| input.name == software.input)
                 .and_then(|input| input.last.as_ref());
-            [
+            vec![
                 software.name.clone(),
                 software.latest.clone().unwrap_or_else(|| "-".into()),
                 software.input.clone(),
@@ -55,7 +55,7 @@ async fn table(client: &Client, out: &mut impl Write) -> Result<i32> {
         .collect();
     write_table(
         out,
-        ["SOFTWARE", "LATEST", "INPUT", "LAST RESULT", "AGE"],
+        &["SOFTWARE", "LATEST", "INPUT", "LAST RESULT", "AGE"],
         &rows,
     )?;
     if view.running {

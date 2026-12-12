@@ -117,7 +117,7 @@ describe("PromoteDialog", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy();
     rerender(ui("a".repeat(40)));
     fireEvent.click(screen.getAllByRole("button", { name: "Promote 0123456" }).at(-1)!);
-    await vi.waitFor(() => expect(actions.promote).toHaveBeenCalledWith(REV, pair));
+    await vi.waitFor(() => expect(actions.promote).toHaveBeenCalledWith(REV, pair, undefined));
   });
 });
 

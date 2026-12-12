@@ -104,4 +104,18 @@ describe("the Builds tab", () => {
     expect(cards[0].textContent).toContain("Building for stable…");
     expect(cards[0].querySelector("svg")?.classList.contains("animate-spin")).toBe(true);
   });
+
+  it("tags the repo with several repos, but not with one", () => {
+    const { container: tagged } = show(
+      view([
+        build({ repo: "servers", head_of: ["stable"] }),
+        build({ commit: OTHER, repo: "workstations", head_of: ["stable"] }),
+      ]),
+    );
+    expect(tagged.querySelector(`[data-build-commit="${REV}"] [data-repo-tag]`)?.textContent).toBe("servers");
+    expect(tagged.querySelector(`[data-build-commit="${OTHER}"] [data-repo-tag]`)?.textContent).toBe("workstations");
+    cleanup();
+    const { container: untagged } = show(view([build({ repo: "servers" })]));
+    expect(untagged.querySelector("[data-repo-tag]")).toBeNull();
+  });
 });

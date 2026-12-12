@@ -133,7 +133,10 @@ export function useRecentBuilds(): { view: BuildsView | null; error: string | nu
   const [view, setView] = useState<BuildsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const buildsKey = (snapshot?.channels ?? [])
-    .map((c) => `${c.name}:${c.build?.commit ?? ""}:${c.build?.state ?? ""}:${c.build?.failed_hosts.join(",") ?? ""}`)
+    .map(
+      (c) =>
+        `${c.repo ?? ""}:${c.name}:${c.build?.commit ?? ""}:${c.build?.state ?? ""}:${c.build?.failed_hosts.join(",") ?? ""}`,
+    )
     .join(" ");
   useEffect(() => {
     let stopped = false;

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::BuildProgressView;
+
 /// `GET /api/builds/recent`: whether the build gate is on, and the newest builds on the builder.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
 #[serde(rename_all = "snake_case")]
@@ -36,6 +38,11 @@ pub struct BuildView {
     /// When the newest host result was recorded (unix seconds); none without results.
     #[ts(type = "number | null")]
     pub finished_at: Option<i64>,
+    /// Where the build is right now, while it is building; unset once it finishes (or if it
+    /// never ran through the in-memory progress tracker, e.g. an old recorded result).
+    #[serde(default)]
+    #[ts(optional)]
+    pub progress: Option<BuildProgressView>,
 }
 
 /// One host's build at a commit.

@@ -26,7 +26,11 @@ does; `docs/operations.md` for how it is run.
     cookies, the `/auth` login, callback and logout routes, error page),
     git mirror and promote (`mirror/`), the checks and Nix options for evaluating
     a channel's untrusted flake (`flake_lock.rs`) and their Landlock confinement
-    (`nix_sandbox.rs`), poller (`poller/`), shared state and
+    (`nix_sandbox.rs`), poller (`poller/`), the build gate (`builds/`: one
+    concern per file — `gate.rs` the gate itself, `builder.rs` the remote
+    builder, `build_log.rs` the per-commit log file, `build_log_sink.rs` ties
+    a build's log and live progress together, `build_progress.rs` the
+    in-memory `BuildProgress`/`BuildPhase`/`HostPhase`), shared state and
     views (`state/`), SeaORM/SQLite (`db/`, one file per table concern;
     `migration/`), `config/`, the embedded frontend (`embed.rs`, `build.rs`:
     `LODESTAR_WEB_DIST`, else `../web/dist`), and demo mode (`demo/`:
@@ -39,18 +43,24 @@ does; `docs/operations.md` for how it is run.
     tooltips, toasts, connection) around `pages/DashboardPage.tsx`.
   - `connection/`: the only code that talks to the server: `client.ts` (HTTP,
     `X-Lodestar`, `ApiError`, 403), `feed.ts` (WebSocket, backoff, 403 stop),
-    `ConnectionProvider.tsx` (snapshot, open log, audit, actions) and
-    `hooks.ts` (`useFleet`, `useApplyLog`, `useAudit`, `useActions`).
-    No component calls `fetch` or opens a socket.
+    `ConnectionProvider.tsx` (snapshot, open log, audit, actions, the
+    per-commit `BuildStream` listener map for live build log/progress) and
+    `hooks.ts` (`useFleet`, `useApplyLog`, `useAudit`, `useActions`,
+    `useBuildLog`/`useBuildProgress`). No component calls `fetch` or opens a
+    socket.
   - `lib/`: pure helpers (`format.ts` labels, `applyLog.ts` log merge,
-    `time.ts`, `theme.ts`, `groupMode.ts` how the machines table is grouped,
-    `cn.ts`, `viewer.ts` view mode and act permission from `/api/me`).
+    `buildLog.ts` build log merge/filter (offsets, marker and truncation
+    lines), `time.ts`, `theme.ts`, `groupMode.ts` how the machines table is
+    grouped, `cn.ts`, `viewer.ts` view mode and act permission from
+    `/api/me`).
   - `components/ui/` (shadcn primitives in the tokens), `components/brand/`,
-    `components/fleet/`, `components/layout/`; `icons/` (Lucide under
-    Lodestar names, `BrandIcon`); `styles/tokens.css` + `styles/base.css`;
+    `components/fleet/`, `components/builds/` (one concern per file: live
+    build log/progress — `PhaseStepper`, `HostStateChips`, `StuckWarning`,
+    `BuildLogPanel`), `components/layout/`; `icons/` (Lucide under Lodestar
+    names, `BrandIcon`); `styles/tokens.css` + `styles/base.css`;
     `bindings/` (generated).
   - Tests in `web/tests/`, by behaviour (`formatting`, `log-streaming`,
-    `connection`, `components`).
+    `build-progress`, `build-log-panel`, `connection`, `components`).
 - `default.nix`: crane builds of the crates, `buildNpmPackage` of `web/`
   (`npmDepsHash`), and the bindings check.
 - `flake.nix`: packages, apps, modules, `lib.hostsFrom`, checks, dev shell.

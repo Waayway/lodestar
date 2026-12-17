@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // The Builds tab: every recent build with its hosts, logs and Retry build.
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BuildProgressView } from "@/bindings/BuildProgressView";
 import type { BuildView } from "@/bindings/BuildView";
 import type { BuildsView } from "@/bindings/BuildsView";
 import { NavTabs } from "@/components/layout/NavTabs";
 import { parseRoute } from "@/lib/route";
 import { BuildsList } from "@/pages/BuildsPage";
-import { fakeActions, me, NOW, REV, withActions } from "./helpers";
+import { fakeActions, fakeBuildStream, me, NOW, REV, withActions } from "./helpers";
 
 const OTHER = "fedcba9876543210fedcba9876543210fedcba98";
 const PATH = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-nixos-system-router";
@@ -103,6 +104,45 @@ describe("the Builds tab", () => {
     expect(cards.map((c) => c.getAttribute("data-build"))).toEqual(["building", "ok"]);
     expect(cards[0].textContent).toContain("Building for stable…");
     expect(cards[0].querySelector("svg")?.classList.contains("animate-spin")).toBe(true);
+  });
+
+  it("shows the live phase, host chips and a stuck warning for a building commit, with the log behind a disclosure", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const stream = fakeBuildStream();
+    const { container } = render(
+      withActions(
+        fakeActions(),
+        <BuildsList view={view([build({ commit: OTHER, building: ["stable"], hosts: [], finished_at: null })])} now={NOW} />,
+        admin,
+        stream,
+      ),
+    );
+    const card = container.querySelector(`[data-build-commit="${OTHER}"]`)!;
+    // No in-memory tracker entry yet (the server restarted, say): nothing extra is drawn.
+    expect(card.querySelector("[data-build-progress]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show live log" })).toBeNull();
+
+    const progress: BuildProgressView = {
+      commit: OTHER,
+      phase: "build",
+      started_at: NOW - 200,
+      phase_started_at: NOW - 150,
+      last_output_at: NOW - 130,
+      activity: "building '/nix/store/x.drv'",
+      hosts: [{ name: "atlas", state: "building" }],
+    };
+    await act(async () => stream.pushProgress(progress));
+
+    expect(card.querySelector('[data-phase="build"][data-phase-state="current"]')).toBeTruthy();
+    expect(card.querySelector('[data-host-chip="atlas"]')).toBeTruthy();
+    expect(card.querySelector("[data-stuck-warning]")).toBeTruthy();
+    expect(card.textContent).toContain("building '/nix/store/x.drv'");
+
+    expect(card.querySelector("[data-build-log]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show live log" }));
+    expect(card.querySelector("[data-build-log]")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide live log" }));
+    expect(card.querySelector("[data-build-log]")).toBeNull();
   });
 
   it("tags the repo with several repos, but not with one", () => {

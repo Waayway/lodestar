@@ -10,7 +10,7 @@ import { ChannelStrip } from "@/components/fleet/ChannelStrip";
 import { ConnectionProvider } from "@/connection/ConnectionProvider";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { shortRev } from "@/lib/format";
-import { fakeActions, host, me, withActions } from "./helpers";
+import { fakeActions, host, me, NOW, withActions } from "./helpers";
 
 afterEach(cleanup);
 
@@ -198,7 +198,7 @@ describe("promote acts on its own repo", () => {
   it("posts to each card's own repo route with its own commit", async () => {
     render(
       <ConnectionProvider>
-        <ChannelStrip channels={channelsServers} pair={pair} candidate={SERVERS_CANDIDATE} repo="servers" />
+        <ChannelStrip channels={channelsServers} pair={pair} candidate={SERVERS_CANDIDATE} repo="servers" now={NOW} />
       </ConnectionProvider>,
     );
     await promoteCard(SERVERS_CANDIDATE);
@@ -213,6 +213,7 @@ describe("promote acts on its own repo", () => {
           pair={pair}
           candidate={WORKSTATIONS_CANDIDATE}
           repo="workstations"
+          now={NOW}
         />
       </ConnectionProvider>,
     );
@@ -226,7 +227,7 @@ describe("promote acts on its own repo", () => {
   it("posts to the old unscoped route when no repo is named (single repo or an old server)", async () => {
     render(
       <ConnectionProvider>
-        <ChannelStrip channels={channelsServers} pair={pair} candidate={SERVERS_CANDIDATE} />
+        <ChannelStrip channels={channelsServers} pair={pair} candidate={SERVERS_CANDIDATE} now={NOW} />
       </ConnectionProvider>,
     );
     await promoteCard(SERVERS_CANDIDATE);

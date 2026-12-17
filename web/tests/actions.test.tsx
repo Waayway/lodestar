@@ -67,7 +67,7 @@ describe("HostRow actions", () => {
 describe("ChannelStrip", () => {
   const pair = { from: "unstable", to: "stable" };
   const strip = (candidate: string | null, channels: ChannelView[]) =>
-    render(withActions(fakeActions(), <ChannelStrip channels={channels} pair={pair} candidate={candidate} />));
+    render(withActions(fakeActions(), <ChannelStrip channels={channels} pair={pair} candidate={candidate} now={NOW} />));
   const channels: ChannelView[] = [
     { name: "unstable", head: REV, head_subject: "fix(users): linger", build: null },
     { name: "stable", head: "f".repeat(40), head_subject: "old", build: null },
@@ -134,7 +134,7 @@ describe("action buttons by viewer", () => {
     ],
     [
       "ChannelStrip",
-      (a, v) => render(withActions(a, <ChannelStrip channels={channels} pair={pair} candidate={REV} />, v)),
+      (a, v) => render(withActions(a, <ChannelStrip channels={channels} pair={pair} candidate={REV} now={NOW} />, v)),
       "Promote 0123456",
       "none",
     ],

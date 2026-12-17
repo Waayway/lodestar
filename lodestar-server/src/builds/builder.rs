@@ -13,10 +13,12 @@ use lodestar_proto::is_commit_hash;
 use tokio::process::Command;
 use tokio::time::Instant;
 
+use super::build_log_sink::BuildLogSink;
+use super::build_progress::{BuildPhase, HostPhase};
 use crate::config::{ManagedHost, ServerConfig, valid_host_name};
 use crate::flake_lock::{COMMITTED_LOCK, FlakeLock, RESTRICTED_EVALUATION};
 use crate::nix_sandbox::{Access, NixSandbox};
-use crate::process::{RunError, log_tail, run};
+use crate::process::{RunError, log_tail, run_streaming};
 
 /// Prefix of every failure reason caused by not reaching the builder (the gate relies on it).
 const UNREACHABLE: &str = "builder unreachable: ";
@@ -69,14 +71,41 @@ impl HostBuild {
 #[async_trait]
 pub trait Builder: Send + Sync {
     /// Builds the toplevel of every host in `hosts` from the flake in `dir` on the builder store.
-    async fn build(&self, dir: &Path, hosts: &[ManagedHost]) -> BTreeMap<String, HostBuild>;
+    async fn build(&self, dir: &Path, hosts: &[ManagedHost]) -> BTreeMap<String, HostBuild> {
+        self.build_with_log(dir, hosts, None).await
+    }
     /// Runs the publish command on the builder: `<cmd…> <commit> <path>…`; `channels` JSON on stdin.
     async fn publish(
         &self,
         commit: &str,
         paths: &[String],
         channels: &serde_json::Value,
-    ) -> anyhow::Result<()>;
+    ) -> anyhow::Result<()> {
+        self.publish_with_log(commit, paths, channels, None).await
+    }
+    /// `build`, streaming every line of builder output to `log` as it arrives (when given). The
+    /// default forwards to `build`, so a `Builder` that only implements the plain methods (as
+    /// every test fake does) needs no change.
+    async fn build_with_log(
+        &self,
+        dir: &Path,
+        hosts: &[ManagedHost],
+        log: Option<&BuildLogSink>,
+    ) -> BTreeMap<String, HostBuild> {
+        let _ = log;
+        self.build(dir, hosts).await
+    }
+    /// `publish`, streaming the ssh command's output to `log` as it arrives (when given).
+    async fn publish_with_log(
+        &self,
+        commit: &str,
+        paths: &[String],
+        channels: &serde_json::Value,
+        log: Option<&BuildLogSink>,
+    ) -> anyhow::Result<()> {
+        let _ = log;
+        self.publish(commit, paths, channels).await
+    }
 }
 
 /// Builds with `nix build --store <store>` and publishes with `ssh <store's host>`.
@@ -119,15 +148,22 @@ fn valid_store_path(path: &str) -> bool {
 }
 
 /// Runs `command` for at most `limit`; a timeout is reported as `reported` (the budget the
-/// caller set, of which `limit` may be the rest).
+/// caller set, of which `limit` may be the rest). Every line of stdout and stderr, as it
+/// arrives, goes to `log` when given; the collected `Output` is the same either way.
 async fn run_limited(
     program: &Path,
     command: &mut Command,
     stdin: Option<&[u8]>,
     limit: Duration,
     reported: Duration,
+    log: Option<&BuildLogSink>,
 ) -> Result<Output, String> {
-    run(command, stdin, limit)
+    let on_line = |is_stderr: bool, text: &str| {
+        if let Some(sink) = log {
+            sink.line(is_stderr, text);
+        }
+    };
+    run_streaming(command, stdin, limit, &on_line)
         .await
         .map_err(|error| match error {
             RunError::Start(error) => format!("starting {}: {error}", program.display()),
@@ -285,9 +321,10 @@ impl RemoteBuilder {
         command: &mut Command,
         stdin: Option<&[u8]>,
         deadline: Instant,
+        log: Option<&BuildLogSink>,
     ) -> Result<Output, String> {
         let remaining = deadline.saturating_duration_since(Instant::now());
-        run_limited(program, command, stdin, remaining, self.timeout).await
+        run_limited(program, command, stdin, remaining, self.timeout, log).await
     }
 
     /// Runs `nix <args>` against the builder store, with its SSH options, until `deadline`.
@@ -296,10 +333,11 @@ impl RemoteBuilder {
         dir: &Path,
         args: &[&str],
         deadline: Instant,
+        log: Option<&BuildLogSink>,
     ) -> Result<Output, String> {
         let (mut command, _ruleset) = self.nix(dir, args, self.builder_access())?;
         command.env("NIX_SSHOPTS", self.nix_sshopts());
-        self.run_until(&self.nix_bin, &mut command, None, deadline)
+        self.run_until(&self.nix_bin, &mut command, None, deadline, log)
             .await
     }
 
@@ -317,6 +355,7 @@ impl RemoteBuilder {
             None,
             PROBE_TIMEOUT,
             PROBE_TIMEOUT,
+            None,
         )
         .await?;
         if output.status.success() {
@@ -332,6 +371,7 @@ impl RemoteBuilder {
         dir: &Path,
         attribute: &str,
         deadline: Instant,
+        log: Option<&BuildLogSink>,
     ) -> Result<String, String> {
         let attribute = format!("{attribute}.outPath");
         let (mut command, _ruleset) = self.nix(
@@ -340,7 +380,7 @@ impl RemoteBuilder {
             Access::Evaluate,
         )?;
         let output = self
-            .run_until(&self.nix_bin, &mut command, None, deadline)
+            .run_until(&self.nix_bin, &mut command, None, deadline, log)
             .await?;
         if !output.status.success() {
             return Err(failure("nix eval", &output));
@@ -362,6 +402,7 @@ impl RemoteBuilder {
         dir: &Path,
         attribute: &str,
         deadline: Instant,
+        log: Option<&BuildLogSink>,
     ) -> Result<String, String> {
         let attribute = format!("{attribute}.drvPath");
         let (mut command, _ruleset) = self.nix(
@@ -370,7 +411,7 @@ impl RemoteBuilder {
             Access::Evaluate,
         )?;
         let output = self
-            .run_until(&self.nix_bin, &mut command, None, deadline)
+            .run_until(&self.nix_bin, &mut command, None, deadline, log)
             .await?;
         if !output.status.success() {
             return Err(failure("nix eval", &output));
@@ -398,7 +439,7 @@ impl RemoteBuilder {
         let limit = deadline
             .saturating_duration_since(Instant::now())
             .max(PROBE_TIMEOUT);
-        run_limited(&self.nix_bin, &mut command, None, limit, limit)
+        run_limited(&self.nix_bin, &mut command, None, limit, limit, None)
             .await
             .is_ok_and(|output| output.status.success())
     }
@@ -410,7 +451,15 @@ impl RemoteBuilder {
 
 #[async_trait]
 impl Builder for RemoteBuilder {
-    async fn build(&self, dir: &Path, hosts: &[ManagedHost]) -> BTreeMap<String, HostBuild> {
+    async fn build_with_log(
+        &self,
+        dir: &Path,
+        hosts: &[ManagedHost],
+        log: Option<&BuildLogSink>,
+    ) -> BTreeMap<String, HostBuild> {
+        if let Some(sink) = log {
+            sink.marker(Some(BuildPhase::Evaluate), "evaluate cache");
+        }
         let deadline = Instant::now() + self.timeout;
         let mut results = BTreeMap::new();
         let mut candidates = Vec::new();
@@ -449,18 +498,27 @@ impl Builder for RemoteBuilder {
         // (host name, toplevel attribute, expected out path, derivation path to realise).
         let mut wanted: Vec<(String, String, String, String)> = Vec::new();
         for host in candidates {
+            if let Some(sink) = log {
+                sink.set_host_phase(&host.name, HostPhase::Evaluating);
+            }
             let attribute = format!(
                 ".#nixosConfigurations.\"{}\".config.system.build.toplevel",
                 host.name
             );
-            match self.out_path(dir, &attribute, deadline).await {
-                Ok(path) => match self.drv_path(dir, &attribute, deadline).await {
+            match self.out_path(dir, &attribute, deadline, log).await {
+                Ok(path) => match self.drv_path(dir, &attribute, deadline, log).await {
                     Ok(drv) => wanted.push((host.name.clone(), attribute, path, drv)),
                     Err(reason) => {
+                        if let Some(sink) = log {
+                            sink.set_host_phase(&host.name, HostPhase::Failed);
+                        }
                         results.insert(host.name.clone(), HostBuild::failed(reason));
                     }
                 },
                 Err(reason) => {
+                    if let Some(sink) = log {
+                        sink.set_host_phase(&host.name, HostPhase::Failed);
+                    }
                     results.insert(host.name.clone(), HostBuild::failed(reason));
                 }
             }
@@ -479,10 +537,16 @@ impl Builder for RemoteBuilder {
         // ("don't know how to build these paths"), including against `ssh-ng`'s own chroot
         // worker store (`--eval-store auto` does not help there either). Copying the derivations
         // there first, explicitly, does.
+        if let Some(sink) = log {
+            sink.marker(Some(BuildPhase::Copy), "copy derivations to builder");
+            for (name, _, _, _) in &wanted {
+                sink.set_host_phase(name, HostPhase::Copying);
+            }
+        }
         let drvs: Vec<&str> = wanted.iter().map(|(_, _, _, drv)| drv.as_str()).collect();
         let mut copy_args = vec!["copy", "--derivation", "--to", &self.store];
         copy_args.extend(drvs);
-        let copy_output = self.run_builder_nix(dir, &copy_args, deadline).await;
+        let copy_output = self.run_builder_nix(dir, &copy_args, deadline, log).await;
         let copy_output = match copy_output {
             Ok(output) => output,
             Err(reason) => {
@@ -503,15 +567,32 @@ impl Builder for RemoteBuilder {
             return results;
         }
 
+        if let Some(sink) = log {
+            sink.marker(
+                Some(BuildPhase::Build),
+                &format!("build {} hosts", wanted.len()),
+            );
+            for (name, _, _, _) in &wanted {
+                sink.set_host_phase(name, HostPhase::Building);
+            }
+        }
         let targets: Vec<String> = wanted
             .iter()
             .map(|(_, _, _, drv)| format!("{drv}^*"))
             .collect();
-        let mut args = vec!["build", "--no-link", "--print-out-paths", "--keep-going"];
+        // `-L` streams the builder's own output (evaluating/copying/building lines) into the
+        // log as the build runs, instead of it only appearing (buffered) once nix exits.
+        let mut args = vec![
+            "build",
+            "--no-link",
+            "--print-out-paths",
+            "--keep-going",
+            "-L",
+        ];
         args.push("--store");
         args.push(&self.store);
         args.extend(targets.iter().map(String::as_str));
-        let output = self.run_builder_nix(dir, &args, deadline).await;
+        let output = self.run_builder_nix(dir, &args, deadline, log).await;
         let output = match output {
             Ok(output) => output,
             Err(reason) => {
@@ -534,6 +615,9 @@ impl Builder for RemoteBuilder {
             }
             return results;
         }
+        if let Some(sink) = log {
+            sink.marker(Some(BuildPhase::Verify), "verify");
+        }
         let reason = failure("nix build", &output);
         for (name, _, path, _) in wanted {
             let built =
@@ -543,16 +627,27 @@ impl Builder for RemoteBuilder {
             } else {
                 HostBuild::failed(reason.clone())
             };
+            if let Some(sink) = log {
+                sink.set_host_phase(
+                    &name,
+                    if result.ok {
+                        HostPhase::Built
+                    } else {
+                        HostPhase::Failed
+                    },
+                );
+            }
             results.insert(name, result);
         }
         results
     }
 
-    async fn publish(
+    async fn publish_with_log(
         &self,
         commit: &str,
         paths: &[String],
         channels: &serde_json::Value,
+        log: Option<&BuildLogSink>,
     ) -> anyhow::Result<()> {
         if !is_commit_hash(commit) {
             anyhow::bail!("invalid commit {commit:?}");
@@ -580,7 +675,7 @@ impl Builder for RemoteBuilder {
             .args(paths);
         let deadline = Instant::now() + self.timeout;
         let output = self
-            .run_until(&self.ssh_bin, &mut command, Some(&stdin), deadline)
+            .run_until(&self.ssh_bin, &mut command, Some(&stdin), deadline, log)
             .await
             .map_err(anyhow::Error::msg)?;
         if output.status.success() {

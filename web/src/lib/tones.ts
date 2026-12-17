@@ -20,6 +20,7 @@ import {
   Idle,
   Off,
   Promote,
+  Queued,
   Server,
   Skipped,
   Unreachable,
@@ -227,3 +228,26 @@ export const buildStyle: Record<"building" | "ok" | "failed", StateStyle & { ico
   ok: { tone: "ok", icon: Applied },
   failed: { tone: "bad", icon: Failed },
 };
+
+/** One step of the phase stepper (PhaseStepper): done, the one running now, or still ahead. */
+export const buildPhaseStepStyle: Record<"done" | "current" | "upcoming", StateStyle & { icon: Icon }> = {
+  done: { tone: "ok", icon: Applied },
+  current: { tone: "info", icon: Building, spin: true },
+  upcoming: { tone: "neutral", icon: Queued },
+};
+
+/** A host's place in the current build phase (HostProgressView.state, HostStateChips). An
+ * unrecognised state (a server ahead of this build) falls back to the same quiet "queued" look
+ * instead of a blank chip. */
+export const hostProgressStyle: Record<string, StateStyle & { icon: Icon }> = {
+  queued: { tone: "neutral", icon: Idle },
+  evaluating: { tone: "info", icon: Building, spin: true },
+  copying: { tone: "info", icon: Building, spin: true },
+  building: { tone: "info", icon: Building, spin: true },
+  built: { tone: "ok", icon: Applied },
+  failed: { tone: "bad", icon: Failed },
+};
+
+export function hostProgressStateStyle(state: string): StateStyle & { icon: Icon } {
+  return hostProgressStyle[state] ?? hostProgressStyle.queued;
+}

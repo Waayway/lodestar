@@ -2,6 +2,7 @@
 // The only module (with `feed.ts`) that talks to the network: components go through
 // `connection/hooks`.
 import type { AuditEvent } from "@/bindings/AuditEvent";
+import type { BuildLogChunk } from "@/bindings/BuildLogChunk";
 import type { BuildsView } from "@/bindings/BuildsView";
 import type { Me } from "@/bindings/Me";
 import type { PublicService } from "@/bindings/PublicService";
@@ -105,6 +106,11 @@ export async function retryBuild(commit: string): Promise<{ retried: string[] }>
 
 export async function getApplyLog(host: string, applyId: string): Promise<string> {
   return (await request("GET", `/api/hosts/${enc(host)}/applies/${enc(applyId)}/log`)).text();
+}
+
+/** One chunk of a commit's build log from `offset` on; the caller continues at `next`. */
+export async function getBuildLogChunk(commit: string, offset: number): Promise<BuildLogChunk> {
+  return (await request("GET", `/api/builds/${enc(commit)}/log?offset=${offset}`)).json();
 }
 
 /** The newest audit events, newest first. */

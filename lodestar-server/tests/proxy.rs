@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
 use futures::StreamExt;
-use lodestar_proto::{ApplyRequest, Me, Role, Snapshot, WsMessage};
+use lodestar_proto::{ApplyRequest, BuildLogChunk, Me, Role, Snapshot, WsMessage};
 use lodestar_server::auth::{AuthState, LoginSession, SessionId};
 use lodestar_server::config::{
     AccessConfig, ManagedHost, OidcConfig, OnlineSource, ProxyConfig, ServerConfig,
@@ -362,6 +362,56 @@ async fn reader_sees_builds_but_cannot_retry_them() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(error_of(response).await, "only admins can do this");
+}
+
+/// `GET /api/builds/{commit}/log` needs a logged-in reader or admin (`Need::Read`), same as
+/// `/api/builds` just above: both roles read it, and someone with no session at all is refused.
+/// This is the router entrance's reader-vs-admin distinction (the tailnet entrance in
+/// `tests/api.rs` only ever has the admin role, so that file covers the commit validation and
+/// the Tailscale-denied case for this same route instead).
+#[tokio::test]
+async fn reader_and_admin_both_read_the_build_log_but_a_logged_out_viewer_cannot() {
+    let environment = env().await;
+    let base = &environment.base;
+    let commit = "a".repeat(40);
+    // A build in progress, inserted directly (this entrance has no builder wired up): enough to
+    // prove the route itself, not the gate, is what is under test here.
+    environment.state.build_progress.lock().unwrap().insert(
+        commit.clone(),
+        lodestar_server::builds::BuildProgress::new(["h".to_string()]),
+    );
+
+    let (reader_cookie, _) = login(&environment.state, "alice", Role::Reader, now() + 3600).await;
+    let response = client()
+        .get(format!("{base}/api/builds/{commit}/log"))
+        .header("cookie", &reader_cookie)
+        .header(MARK, "tailnet")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let chunk: BuildLogChunk = response.json().await.unwrap();
+    assert_eq!(chunk.commit, commit);
+    assert!(!chunk.eof, "a build still in progress is not eof yet");
+
+    let (admin_cookie, _) = login(&environment.state, "bob", Role::Admin, now() + 3600).await;
+    let response = client()
+        .get(format!("{base}/api/builds/{commit}/log"))
+        .header("cookie", &admin_cookie)
+        .header(MARK, "tailnet")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let response = client()
+        .get(format!("{base}/api/builds/{commit}/log"))
+        .header(MARK, "tailnet")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(error_of(response).await, "log in first");
 }
 
 #[tokio::test]

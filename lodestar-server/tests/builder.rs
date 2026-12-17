@@ -220,6 +220,9 @@ async fn built_hosts_are_found_on_the_store_and_failed_ones_get_the_log_tail() {
         "--no-link",
         "--print-out-paths",
         "--keep-going",
+        // Streams the builder's own evaluate/copy/build lines into the log as the build runs
+        // (design: live build logs), instead of them only appearing once `nix build` exits.
+        "-L",
         "--store",
         STORE,
         // `nix build` realises already-evaluated derivations: no flake attribute, and so no

@@ -165,7 +165,7 @@ impl BuildLogSink {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&self.commit)
-            .map(|progress| progress.to_view());
+            .map(|progress| progress.to_view(&self.commit));
         if let Some(view) = view {
             let _ = self.tx.send(WsMessage::BuildProgress(view));
         }

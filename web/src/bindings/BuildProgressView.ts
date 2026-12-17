@@ -8,6 +8,12 @@ import type { HostProgressView } from "./HostProgressView";
  */
 export type BuildProgressView = { 
 /**
+ * Which commit this is the progress of: the `BuildProgress(...)` WebSocket message carries
+ * no other way to tell builds of different commits (several channels can build at once)
+ * apart, unlike `BuildView.progress`, which is already under its own commit.
+ */
+commit: string, 
+/**
  * `evaluate`, `copy`, `build`, `verify`, `publish` or `index`.
  */
 phase: string, started_at: number, phase_started_at: number, 

@@ -9,6 +9,10 @@ use super::{BuildCounters, HostProgressView};
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub struct BuildProgressView {
+    /// Which commit this is the progress of: the `BuildProgress(...)` WebSocket message carries
+    /// no other way to tell builds of different commits (several channels can build at once)
+    /// apart, unlike `BuildView.progress`, which is already under its own commit.
+    pub commit: String,
     /// `evaluate`, `copy`, `build`, `verify`, `publish` or `index`.
     pub phase: String,
     #[ts(type = "number")]

@@ -113,8 +113,9 @@ impl BuildProgress {
         self.last_output_at
     }
 
-    pub fn to_view(&self) -> BuildProgressView {
+    pub fn to_view(&self, commit: &str) -> BuildProgressView {
         BuildProgressView {
+            commit: commit.to_string(),
             phase: self.phase.label().to_string(),
             started_at: self.started_at,
             phase_started_at: self.phase_started_at,
@@ -142,7 +143,7 @@ mod tests {
     #[test]
     fn a_fresh_progress_queues_every_host_in_the_evaluate_phase() {
         let progress = BuildProgress::new(["a".to_string(), "b".to_string()]);
-        let view = progress.to_view();
+        let view = progress.to_view("abc123");
         assert_eq!(view.phase, "evaluate");
         assert_eq!(view.hosts.len(), 2);
         assert!(view.hosts.iter().all(|host| host.state == "queued"));
@@ -155,7 +156,7 @@ mod tests {
         let before = progress.last_output_at();
         progress.saw_output("  building '/nix/store/x.drv'  ");
         assert_eq!(
-            progress.to_view().activity.as_deref(),
+            progress.to_view("abc123").activity.as_deref(),
             Some("building '/nix/store/x.drv'")
         );
         assert!(progress.last_output_at() >= before);
@@ -166,6 +167,9 @@ mod tests {
         let mut progress = BuildProgress::new(["a".to_string()]);
         progress.saw_output("building");
         progress.saw_output("   ");
-        assert_eq!(progress.to_view().activity.as_deref(), Some("building"));
+        assert_eq!(
+            progress.to_view("abc123").activity.as_deref(),
+            Some("building")
+        );
     }
 }

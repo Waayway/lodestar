@@ -98,7 +98,7 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .get(&commit)
-                .map(|progress| progress.to_view()),
+                .map(|progress| progress.to_view(&commit)),
             hosts: result
                 .hosts
                 .into_iter()

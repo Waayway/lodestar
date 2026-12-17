@@ -37,7 +37,9 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
 }
 
 /// `eval` prints host `a`'s out path at once (so the build step is reached quickly); `build`
-/// prints two lines with a real sleep between them, then fails.
+/// redraws a `\r`-terminated copy-progress line three times (like `nix build -L`'s own copy
+/// and build phases do, never sending a `\n` until the phase ends), then prints an ordinary
+/// line, with a real sleep between each, then fails.
 const NIX: &str = r#"
 shift 14
 case "$1" in
@@ -45,9 +47,15 @@ case "$1" in
   copy) exit 0 ;;
   build)
     echo "evaluating derivation 1/1"
-    sleep 0.3
+    sleep 0.2
+    printf 'copying path (1 of 3)\r'
+    sleep 0.2
+    printf 'copying path (2 of 3)\r'
+    sleep 0.2
+    printf 'copying path (3 of 3)\r'
+    sleep 0.2
     echo "building '/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-a.drv'"
-    sleep 0.3
+    sleep 0.2
     echo "error: build of a failed" >&2
     exit 1
     ;;
@@ -133,11 +141,11 @@ async fn lines_reach_the_log_file_before_the_slow_build_process_exits() {
     let a = &results["a"];
     assert!(!a.ok, "the fake build was made to fail");
     assert_eq!(a.log_tail.as_deref(), Some("error: build of a failed"));
-    // The two sleeps alone take ~0.6s; a build that actually streamed its output spent at least
-    // that long inside `build_with_log`, instead of the near-instant return a buffered-then-
-    // replayed run would allow.
+    // The five sleeps alone take ~1.0s; a build that actually streamed its output spent at
+    // least that long inside `build_with_log`, instead of the near-instant return a
+    // buffered-then-replayed run would allow.
     assert!(
-        build_elapsed >= Duration::from_millis(550),
+        build_elapsed >= Duration::from_millis(900),
         "{build_elapsed:?}"
     );
 
@@ -145,6 +153,16 @@ async fn lines_reach_the_log_file_before_the_slow_build_process_exits() {
     assert!(log_text.contains("evaluating derivation 1/1"), "{log_text}");
     assert!(log_text.contains("building '/nix/store/"), "{log_text}");
     assert!(log_text.contains("error: build of a failed"), "{log_text}");
+    // Each `\r`-terminated progress redraw became its own log line (the `\r` ended it just like
+    // a `\n` would have) instead of the three updates coalescing into one line that embeds raw
+    // `\r` bytes, which is what a reader that only splits on `\n` would have produced.
+    assert!(log_text.contains("copying path (1 of 3)\n"), "{log_text:?}");
+    assert!(log_text.contains("copying path (2 of 3)\n"), "{log_text:?}");
+    assert!(log_text.contains("copying path (3 of 3)\n"), "{log_text:?}");
+    assert!(
+        !log_text.contains('\r'),
+        "the log should hold no raw carriage returns: {log_text:?}"
+    );
 
     // The direct proof: at some point while the build was still running, the file already had
     // the first line but not yet the one printed 0.3s later (which a buffered run could never
@@ -169,6 +187,19 @@ async fn lines_reach_the_log_file_before_the_slow_build_process_exits() {
         saw_partial,
         "never observed the first line on disk without the second: streaming did not happen \
          before the process exited"
+    );
+
+    // The `\r` proof: at some point while the build was still running, the file already held
+    // the first `\r`-terminated progress update but not the second one printed 0.2s later
+    // (which it never could, had `\r` not ended a line: the three updates would still be stuck
+    // together in one growing, un-flushed line until the final `\n` arrived).
+    let saw_cr_partial = snapshots.iter().any(|(_, text)| {
+        text.contains("copying path (1 of 3)") && !text.contains("copying path (2 of 3)")
+    });
+    assert!(
+        saw_cr_partial,
+        "never observed the first \\r-terminated progress update on disk without the second: \
+         \\r updates did not stream separately"
     );
 
     // The crucial proof: the first line's WebSocket push landed *before* the build call

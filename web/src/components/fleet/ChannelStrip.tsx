@@ -3,18 +3,22 @@ import type { PromoteChannels } from "@/bindings/PromoteChannels";
 import { ChannelPill } from "@/components/fleet/ChannelPill";
 import { CommitHash } from "@/components/fleet/CommitHash";
 import { PromoteDialog } from "@/components/fleet/PromoteDialog";
+import { useBuildProgress } from "@/connection/hooks";
 import { channelRole } from "@/lib/format";
+import { durationLabel } from "@/lib/time";
 
 /**
  * The channels as one strip, sized to its content: each channel's pill and the commit at its
- * head, a pulsing dot while the builder is working on that head, and the Promote button
- * between the promote pair when there is something to promote.
+ * head, a pulsing dot while the builder is working on that head (with the live phase and how
+ * long it has been in it, once the in-memory tracker has something to say), and the Promote
+ * button between the promote pair when there is something to promote.
  */
 export function ChannelStrip({
   channels,
   pair,
   candidate,
   repo,
+  now,
 }: {
   channels: ChannelView[];
   pair: PromoteChannels | null;
@@ -22,6 +26,7 @@ export function ChannelStrip({
   candidate: string | null;
   /** Which repo's own route the Promote button posts to; unset for the old unscoped route. */
   repo?: string;
+  now: number;
 }) {
   const from = pair && channels.find((c) => c.name === pair.from);
   const to = pair && channels.find((c) => c.name === pair.to);
@@ -35,7 +40,7 @@ export function ChannelStrip({
     >
       {paired && (
         <>
-          <Head channel={from} pair={pair} />
+          <Head channel={from} pair={pair} now={now} />
           <Arrow />
           {candidate !== null ? (
             <PromoteDialog candidate={candidate} pair={pair} channels={channels} repo={repo} />
@@ -43,13 +48,13 @@ export function ChannelStrip({
             <span className="text-faint text-[11.5px]">nothing to promote</span>
           )}
           <Arrow />
-          <Head channel={to} pair={pair} />
+          <Head channel={to} pair={pair} now={now} />
         </>
       )}
       {rest.map((c, i) => (
         <span key={`${c.repo ?? ""}:${c.name}`} className="inline-flex items-center gap-2.5">
           {(paired || i > 0) && <Separator />}
-          <Head channel={c} pair={pair} />
+          <Head channel={c} pair={pair} now={now} />
         </span>
       ))}
     </div>
@@ -57,8 +62,9 @@ export function ChannelStrip({
 }
 
 /** A channel's pill, the commit at its head, and the build dot while the builder works. */
-function Head({ channel: c, pair }: { channel: ChannelView; pair: PromoteChannels | null }) {
+function Head({ channel: c, pair, now }: { channel: ChannelView; pair: PromoteChannels | null; now: number }) {
   const building = c.build?.state === "building";
+  const progress = useBuildProgress(building ? c.build!.commit : null);
   return (
     <span data-channel={c.name} className="inline-flex items-center gap-2">
       <ChannelPill name={c.name} role={channelRole(c.name, pair)} className="px-2 py-[3px] text-[11px] font-bold" />
@@ -76,6 +82,11 @@ function Head({ channel: c, pair }: { channel: ChannelView; pair: PromoteChannel
           />
           {/* The dot is colour alone, so the words are there for anyone who can't see it. */}
           <span className="sr-only">Building on the builder</span>
+          {progress !== null && (
+            <span data-build-phase={progress.phase} className="text-muted font-mono text-[11px]">
+              {progress.phase} · {durationLabel(progress.phase_started_at, null, now)}
+            </span>
+          )}
         </span>
       )}
     </span>

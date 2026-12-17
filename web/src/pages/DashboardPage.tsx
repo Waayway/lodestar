@@ -76,7 +76,7 @@ function Channels({ snap, now }: { snap: Snapshot; now: number }) {
   return (
     <Section title="Channels" icon={Channel}>
       <div className="flex flex-col items-start gap-3">
-        <ChannelStrip channels={snap.channels} pair={snap.promote} candidate={snap.promote_candidate} />
+        <ChannelStrip channels={snap.channels} pair={snap.promote} candidate={snap.promote_candidate} now={now} />
         {updates !== null && updates.software.length > 0 && (
           <div className="w-full">
             <UpdatesCard updates={updates} now={now} />
@@ -111,6 +111,7 @@ function RepoSections({ repos, snap, now }: { repos: RepoView[]; snap: Snapshot;
             pair={repo.promote}
             candidate={repo.promote_candidate}
             repo={repo.name}
+            now={now}
           />
           <div className="mt-4">
             <HostTable

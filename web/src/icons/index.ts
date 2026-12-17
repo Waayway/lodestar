@@ -40,6 +40,10 @@ export {
   ExternalLinkIcon as External,
   LogInIcon as LogIn,
   LogOutIcon as LogOut,
+  PauseIcon as Pause,
+  PlayIcon as Resume,
+  CopyIcon as Copy,
+  DownloadIcon as Download,
 } from "lucide-react";
 
 /** The type of any icon above (for props that take an icon). */

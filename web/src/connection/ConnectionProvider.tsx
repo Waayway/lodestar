@@ -5,6 +5,8 @@ import { createContext, type ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import type { AuditEvent } from "@/bindings/AuditEvent";
+import type { BuildLogChunk } from "@/bindings/BuildLogChunk";
+import type { BuildProgressView } from "@/bindings/BuildProgressView";
 import type { ChannelView } from "@/bindings/ChannelView";
 import type { HostView } from "@/bindings/HostView";
 import type { LogChunk } from "@/bindings/LogChunk";
@@ -115,8 +117,19 @@ export type ConnectionState = {
 /** How often `/api/updates` is asked while a run is in progress. */
 export const UPDATES_POLL_MS = 5000;
 
+/**
+ * A commit's live build log/progress, as pushed over the WebSocket: `useBuildLog`/
+ * `useBuildProgress` subscribe per commit (several build cards can watch different commits at
+ * once, so this is a listener map keyed by commit, not a single open-log slot like `openLog`).
+ */
+export type BuildStream = {
+  onBuildLog: (commit: string, onChunk: (chunk: BuildLogChunk) => void) => () => void;
+  onBuildProgress: (commit: string, onView: (view: BuildProgressView) => void) => () => void;
+};
+
 export const StateContext = createContext<ConnectionState | null>(null);
 export const ActionsContext = createContext<Actions | null>(null);
+export const BuildStreamContext = createContext<BuildStream | null>(null);
 
 function reportError(what: string, e: unknown) {
   toast.error(what, { description: (e as Error).message });
@@ -143,6 +156,33 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   const [updates, setUpdates] = useState<UpdatesView | null>(null);
   const candidateSeq = useRef(0);
   const heads = useRef("");
+  const buildLogListeners = useRef(new Map<string, Set<(chunk: BuildLogChunk) => void>>());
+  const buildProgressListeners = useRef(new Map<string, Set<(view: BuildProgressView) => void>>());
+  const buildStream = useMemo<BuildStream>(
+    () => ({
+      onBuildLog(commit, onChunk) {
+        const listeners = buildLogListeners.current;
+        const set = listeners.get(commit) ?? new Set();
+        set.add(onChunk);
+        listeners.set(commit, set);
+        return () => {
+          set.delete(onChunk);
+          if (set.size === 0) listeners.delete(commit);
+        };
+      },
+      onBuildProgress(commit, onView) {
+        const listeners = buildProgressListeners.current;
+        const set = listeners.get(commit) ?? new Set();
+        set.add(onView);
+        listeners.set(commit, set);
+        return () => {
+          set.delete(onView);
+          if (set.size === 0) listeners.delete(commit);
+        };
+      },
+    }),
+    [],
+  );
 
   // Fetches the open apply's whole log, one request at a time: asking while one is in flight
   // only marks it to run once more when the current one finishes (see `requestFetch`).
@@ -353,6 +393,12 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
             case "apply_log":
               onChunk(m.data);
               break;
+            case "build_log":
+              for (const listener of buildLogListeners.current.get(m.data.commit) ?? []) listener(m.data);
+              break;
+            case "build_progress":
+              for (const listener of buildProgressListeners.current.get(m.data.commit) ?? []) listener(m.data);
+              break;
           }
         },
       });
@@ -467,7 +513,9 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
 
   return (
     <ActionsContext.Provider value={actions}>
-      <StateContext.Provider value={state}>{children}</StateContext.Provider>
+      <BuildStreamContext.Provider value={buildStream}>
+        <StateContext.Provider value={state}>{children}</StateContext.Provider>
+      </BuildStreamContext.Provider>
     </ActionsContext.Provider>
   );
 }

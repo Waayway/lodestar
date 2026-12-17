@@ -1,7 +1,6 @@
 //! Types the server sends to the dashboard.
 
 mod audit_event;
-mod build_counters;
 mod build_log_chunk;
 mod build_progress_view;
 mod builds_view;
@@ -20,7 +19,6 @@ mod updates_view;
 mod ws_message;
 
 pub use audit_event::AuditEvent;
-pub use build_counters::BuildCounters;
 pub use build_log_chunk::BuildLogChunk;
 pub use build_progress_view::BuildProgressView;
 pub use builds_view::{BuildView, BuildsView, HostBuildView};

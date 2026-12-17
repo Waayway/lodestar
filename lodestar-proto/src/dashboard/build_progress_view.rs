@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{BuildCounters, HostProgressView};
+use super::HostProgressView;
 
 /// Where a running build is right now: pushed over the WebSocket on every phase change and at
 /// most once a second otherwise, and carried on [`crate::BuildView`] while a commit builds.
@@ -25,6 +25,5 @@ pub struct BuildProgressView {
     pub last_output_at: i64,
     /// The last non-blank output line (building/copying X, or a derivation name).
     pub activity: Option<String>,
-    pub counters: Option<BuildCounters>,
     pub hosts: Vec<HostProgressView>,
 }

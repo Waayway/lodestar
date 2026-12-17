@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use lodestar_proto::{BuildCounters, BuildProgressView, HostProgressView};
+use lodestar_proto::{BuildProgressView, HostProgressView};
 
 use crate::clock::now;
 
@@ -65,7 +65,6 @@ pub struct BuildProgress {
     last_output_at: i64,
     hosts: BTreeMap<String, HostPhase>,
     activity: Option<String>,
-    counters: Option<(u64, u64)>,
 }
 
 impl BuildProgress {
@@ -81,7 +80,6 @@ impl BuildProgress {
                 .map(|host| (host, HostPhase::Queued))
                 .collect(),
             activity: None,
-            counters: None,
         }
     }
 
@@ -105,10 +103,6 @@ impl BuildProgress {
         self.activity = Some(text.chars().take(200).collect());
     }
 
-    pub fn set_counters(&mut self, done: u64, expected: u64) {
-        self.counters = Some((done, expected));
-    }
-
     pub fn last_output_at(&self) -> i64 {
         self.last_output_at
     }
@@ -121,9 +115,6 @@ impl BuildProgress {
             phase_started_at: self.phase_started_at,
             last_output_at: self.last_output_at,
             activity: self.activity.clone(),
-            counters: self
-                .counters
-                .map(|(done, expected)| BuildCounters { done, expected }),
             hosts: self
                 .hosts
                 .iter()

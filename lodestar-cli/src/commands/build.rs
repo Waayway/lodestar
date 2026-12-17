@@ -8,6 +8,7 @@ use anyhow::Result;
 use lodestar_proto::ChannelView;
 use serde_json::{Value, json};
 
+use super::build_logs;
 use crate::cli::BuildAction;
 use crate::client::Client;
 use crate::display::age;
@@ -21,6 +22,12 @@ pub(super) async fn build(
     match action {
         BuildAction::Status => status(client, out).await,
         BuildAction::Retry { commit } => retry(client, &commit, out).await,
+        BuildAction::Logs {
+            commit,
+            channel,
+            repo,
+            follow,
+        } => build_logs::logs(client, commit, channel, repo, follow, out).await,
     }
 }
 

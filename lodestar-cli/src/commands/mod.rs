@@ -2,6 +2,7 @@
 
 mod audit;
 mod build;
+mod build_logs;
 mod dispatch;
 mod log;
 mod promote;

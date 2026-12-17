@@ -11,8 +11,9 @@ pub use agent::{
 };
 pub use commit_hash::is_commit_hash;
 pub use dashboard::{
-    ActDenied, AuditEvent, BuildView, BuildsView, ChannelBuildView, ChannelView, DownReason,
-    HostBuildView, HostRole, HostView, InputView, Me, OnlineState, PromoteChannels, PublicService,
-    PublicServiceState, RepoView, Role, ServiceCheck, ServiceState, ServiceView, Snapshot,
-    SoftwareView, UpdateRunView, UpdatesView, VersionChangeView, WsMessage,
+    ActDenied, AuditEvent, BuildCounters, BuildLogChunk, BuildProgressView, BuildView, BuildsView,
+    ChannelBuildView, ChannelView, DownReason, HostBuildView, HostProgressView, HostRole, HostView,
+    InputView, Me, OnlineState, PromoteChannels, PublicService, PublicServiceState, RepoView, Role,
+    ServiceCheck, ServiceState, ServiceView, Snapshot, SoftwareView, UpdateRunView, UpdatesView,
+    VersionChangeView, WsMessage,
 };

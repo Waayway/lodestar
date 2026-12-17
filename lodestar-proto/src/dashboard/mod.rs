@@ -1,9 +1,13 @@
 //! Types the server sends to the dashboard.
 
 mod audit_event;
+mod build_counters;
+mod build_log_chunk;
+mod build_progress_view;
 mod builds_view;
 mod channel_build_view;
 mod channel_view;
+mod host_progress_view;
 mod host_view;
 mod me;
 mod promote_channels;
@@ -16,9 +20,13 @@ mod updates_view;
 mod ws_message;
 
 pub use audit_event::AuditEvent;
+pub use build_counters::BuildCounters;
+pub use build_log_chunk::BuildLogChunk;
+pub use build_progress_view::BuildProgressView;
 pub use builds_view::{BuildView, BuildsView, HostBuildView};
 pub use channel_build_view::ChannelBuildView;
 pub use channel_view::ChannelView;
+pub use host_progress_view::HostProgressView;
 pub use host_view::{HostRole, HostView, OnlineState};
 pub use me::{ActDenied, Me};
 pub use promote_channels::PromoteChannels;

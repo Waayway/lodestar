@@ -1,0 +1,106 @@
+// Pure helpers that build the rail's view of a channel from the existing feeds: `BuildsView`
+// (`/api/builds/recent`, the repo's recent build history) and `Snapshot` (`/api/snapshot`, who
+// runs what). No new data and no new endpoint: this only reshapes what the dashboard already
+// fetches (see `connection/hooks.useRecentBuilds`, already wired before this file existed).
+import type { BuildView } from "@/bindings/BuildView";
+import type { ChannelView } from "@/bindings/ChannelView";
+import type { HostView } from "@/bindings/HostView";
+import type { RepoView } from "@/bindings/RepoView";
+import type { Snapshot } from "@/bindings/Snapshot";
+
+export type RepoChannel = { repo: string; channel: string };
+
+/** Every repo name the snapshot knows, `repos` when the server sends it, else the distinct
+ * `host.repo`/`channel.repo` values (old server, or today's single always-"default" repo). */
+export function repoNames(snap: Snapshot): string[] {
+  const repos = snap.repos ?? [];
+  if (repos.length > 0) return repos.map((r) => r.name);
+  return [...new Set(snap.channels.map((c) => c.repo ?? "default"))];
+}
+
+export function channelsOfRepo(snap: Snapshot, repo: string): ChannelView[] {
+  return snap.channels.filter((c) => (c.repo ?? "default") === repo);
+}
+
+/** `repo`'s own `RepoView`, or one synthesised from the snapshot's top-level fields when the
+ * server predates `repos` (or this is the implicit "default" repo of a single-repo server) —
+ * so every caller can read `.promote`/`.promote_candidate` the same way either way. */
+export function resolveRepo(snap: Snapshot, repo: string): RepoView {
+  return (
+    (snap.repos ?? []).find((r) => r.name === repo) ?? {
+      name: repo,
+      hosts: snap.hosts.filter((h) => (h.repo ?? "default") === repo).length,
+      state: "ok",
+      heads: {},
+      promote: snap.promote,
+      promote_candidate: snap.promote_candidate,
+    }
+  );
+}
+
+export function findChannel(snap: Snapshot, repo: string, channel: string): ChannelView | null {
+  return channelsOfRepo(snap, repo).find((c) => c.name === channel) ?? null;
+}
+
+/** The channel to show for `repo` when none is named: its promote target when it has one and
+ * the target is really one of its channels, else its first channel; null with no channels. */
+export function defaultChannelOfRepo(snap: Snapshot, repo: string): string | null {
+  const channels = channelsOfRepo(snap, repo);
+  if (channels.length === 0) return null;
+  const r = resolveRepo(snap, repo);
+  return r.promote && channels.some((c) => c.name === r.promote!.to) ? r.promote.to : channels[0].name;
+}
+
+/** The (repo, channel) to show when the route names none: the first repo that has channels, at
+ * its own default channel. */
+export function defaultRepoChannel(snap: Snapshot): RepoChannel | null {
+  for (const repo of repoNames(snap)) {
+    const channel = defaultChannelOfRepo(snap, repo);
+    if (channel !== null) return { repo, channel };
+  }
+  return null;
+}
+
+/** `repo`'s own recent build history, newest first (already the order the server sends) — the
+ * "last ~20 commits" the rail draws, never the full unbounded git log. Every channel of one
+ * repo shares this same list: promote only fast-forwards within a repo, so `stable`'s head is
+ * always an older commit in the same line as `unstable`'s. */
+export function repoBuilds(builds: BuildView[], repo: string): BuildView[] {
+  return builds.filter((b) => (b.repo ?? "default") === repo);
+}
+
+export function repoHosts(hosts: HostView[], repo: string): HostView[] {
+  return hosts.filter((h) => (h.repo ?? "default") === repo);
+}
+
+/** The hosts (of any channel in the repo) that run exactly this commit — a commit's pins are
+ * repo-wide, not channel-scoped, since the repo's hosts all share the one commit log. */
+export function hostsAt(hosts: HostView[], commit: string): HostView[] {
+  return hosts.filter((h) => h.running === commit);
+}
+
+/** Hosts whose running commit falls outside the visible `builds` window — named, not invented
+ * (brief's "reality check": a host 31 commits behind a 20-row window still shows its behind
+ * count; the rail does not try to draw commits older than `/api/builds/recent` returned). */
+export function orphanHosts(hosts: HostView[], repo: string, builds: BuildView[]): HostView[] {
+  const shown = new Set(builds.map((b) => b.commit));
+  return repoHosts(hosts, repo).filter((h) => h.running !== null && !shown.has(h.running));
+}
+
+export type BuildKind = "building" | "ok" | "failed" | "cached";
+
+/** A build row's own glyph: building for `channel` right now, failed if any host failed, ok
+ * with results, else "cached" (in the history, but the builder has no result for it). */
+export function buildKind(b: BuildView, channel: string): BuildKind {
+  if (b.building.includes(channel)) return "building";
+  if (b.hosts.some((h) => !h.ok)) return "failed";
+  if (b.hosts.length > 0) return "ok";
+  return "cached";
+}
+
+/** The commits a host is missing: the newest `behind` rows of its repo's history — inside the
+ * visible window only (see `orphanHosts`'s note: a host further behind than the window just
+ * gets every row this history has, not an invented count). */
+export function missingCommits(builds: BuildView[], repo: string, behind: number): BuildView[] {
+  return repoBuilds(builds, repo).slice(0, Math.max(0, behind));
+}

@@ -1,147 +1,138 @@
+import type { BuildView } from "@/bindings/BuildView";
+import type { Snapshot } from "@/bindings/Snapshot";
 import { ApplyLogSheet } from "@/components/fleet/ApplyLogSheet";
 import { AuditList } from "@/components/fleet/AuditList";
-import { ChannelStrip } from "@/components/fleet/ChannelStrip";
-import { GroupToggle } from "@/components/fleet/GroupToggle";
-import { HostTable } from "@/components/fleet/HostTable";
 import { UpdatesCard } from "@/components/fleet/UpdatesCard";
+import { EmptyState } from "@/components/layout/EmptyState";
 import { PageShell } from "@/components/layout/PageShell";
 import { Section } from "@/components/layout/Section";
-import { useAudit, useUpdates } from "@/connection/hooks";
-import { Audit, Channel, Machines } from "@/icons";
+import { InspectorPane } from "@/components/rail/InspectorPane";
+import { RailPane } from "@/components/rail/RailPane";
+import { useAudit, useRecentBuilds, useUpdates } from "@/connection/hooks";
+import { Audit } from "@/icons";
 import { cn } from "@/lib/cn";
-import { count, fleetCounts } from "@/lib/format";
-import { useGroupMode } from "@/lib/groupMode";
+import {
+  channelsOfRepo,
+  defaultChannelOfRepo,
+  defaultRepoChannel,
+  findChannel,
+  repoBuilds,
+  repoHosts,
+  repoNames,
+  resolveRepo,
+} from "@/lib/rail";
+import { goToFleet, useFleetRoute } from "@/lib/railRoute";
 import { useNow } from "@/lib/time";
-import type { RepoView } from "@/bindings/RepoView";
-import type { Snapshot } from "@/bindings/Snapshot";
 
-/** The dashboard: composes the sections; data comes from `connection/hooks`. */
+/**
+ * The dashboard: the commit rail (left) and its inspector (right) for one selected (repo,
+ * channel) at a time — "the commit is the unit" (design "Rail", `DIRECTION.md`). Replaces the
+ * old Channels/Machines sections; Audit and tracked software stay below, unscoped to a channel.
+ */
 export function DashboardPage() {
+  const { view: builds } = useRecentBuilds();
   const audit = useAudit();
+  const updates = useUpdates();
   const now = useNow(15_000);
   return (
     <PageShell route="fleet" loading="Loading machines" after={<ApplyLogSheet now={now} />}>
-      {(snap) => {
-        const repos = snap.repos ?? [];
-        return (
-          <>
-            <Summary snap={snap} />
-            {repos.length > 1 ? (
-              <RepoSections repos={repos} snap={snap} now={now} />
-            ) : (
-              <>
-                <Channels snap={snap} now={now} />
-                <MachinesSection snap={snap} now={now} />
-              </>
-            )}
-            <Section title="Audit" icon={Audit}>
-              <AuditList events={audit} now={now} />
-            </Section>
-          </>
-        );
-      }}
+      {(snap) => (
+        <>
+          <FleetRail snap={snap} builds={builds?.builds ?? []} now={now} />
+          {updates !== null && updates.software.length > 0 && <UpdatesCard updates={updates} now={now} />}
+          <Section title="Audit" icon={Audit}>
+            <AuditList events={audit} now={now} />
+          </Section>
+        </>
+      )}
     </PageShell>
   );
 }
 
-/**
- * One quiet sentence, not a stat-tile row (Rail: counts are read, not monumentalised). Only
- * the facts worth a second glance show up at all; a fully healthy fleet reads as one phrase.
- */
-function Summary({ snap }: { snap: Snapshot }) {
-  const c = fleetCounts(snap.hosts);
-  const bits = [count(c.total, "machine")];
-  if (c.updating > 0) bits.push(`${c.updating} updating`);
-  if (c.attention > 0) bits.push(`${c.attention} need attention`);
-  if (c.upToDate > 0) bits.push(`${c.upToDate} up to date`);
-  return <p className="text-muted m-0 text-[12.5px]">{bits.join(" · ")}</p>;
-}
+/** Resolves which (repo, channel) the route names (falling back to the snapshot's default) and
+ * renders the rail + inspector for it, with a repo switcher above when there is more than one. */
+function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[]; now: number }) {
+  const route = useFleetRoute();
+  const repos = repoNames(snap);
+  const fallback = defaultRepoChannel(snap);
+  const repo = route.repo !== null && repos.includes(route.repo) ? route.repo : fallback?.repo;
+  const channel =
+    repo !== undefined && route.channel !== null && findChannel(snap, repo, route.channel) !== null
+      ? route.channel
+      : repo !== undefined
+        ? defaultChannelOfRepo(snap, repo)
+        : null;
+  if (repo === undefined || channel === null || channel === undefined)
+    return <EmptyState title="No channels yet." />;
 
-/**
- * The machines, in the sections the viewer picked: the toggle sits at the right end of the
- * heading row and the table takes the same mode, so both read one state (`useGroupMode`).
- */
-function MachinesSection({ snap, now }: { snap: Snapshot; now: number }) {
-  const group = useGroupMode();
-  return (
-    <Section title="Machines" icon={Machines} actions={<GroupToggle {...group} />}>
-      <HostTable hosts={snap.hosts} now={now} promote={snap.promote} mode={group.mode} />
-    </Section>
-  );
-}
+  const repoView = resolveRepo(snap, repo);
+  const channels = channelsOfRepo(snap, repo);
+  const channelView = findChannel(snap, repo, channel);
+  const hosts = repoHosts(snap.hosts, repo);
+  const repoBuildsList = repoBuilds(builds, repo);
 
-/** The channel strip, and the software updates panel under it when software is tracked. */
-function Channels({ snap, now }: { snap: Snapshot; now: number }) {
-  const updates = useUpdates();
   return (
-    <Section title="Channels" icon={Channel}>
-      <div className="flex flex-col items-start gap-3">
-        <ChannelStrip channels={snap.channels} pair={snap.promote} candidate={snap.promote_candidate} now={now} />
-        {updates !== null && updates.software.length > 0 && (
-          <div className="w-full">
-            <UpdatesCard updates={updates} now={now} />
-          </div>
-        )}
+    <div className="flex flex-col gap-3">
+      {repos.length > 1 && <RepoSwitcher snap={snap} repos={repos} active={repo} />}
+      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
+        <RailPane
+          repo={repo}
+          channel={channel}
+          channels={channels}
+          channelView={channelView}
+          builds={repoBuildsList}
+          hosts={hosts}
+          pair={repoView.promote}
+          candidate={repoView.promote_candidate}
+          selection={route.selection}
+          now={now}
+          hidden={route.selection.kind !== "none"}
+        />
+        <InspectorPane
+          repo={repo}
+          channel={channel}
+          pair={repoView.promote}
+          hosts={hosts}
+          builds={repoBuildsList}
+          selection={route.selection}
+          now={now}
+          hidden={route.selection.kind === "none"}
+        />
       </div>
-    </Section>
+    </div>
   );
 }
 
-/**
- * Several repos (design 6.4): one section per repo in snapshot order, each with only its own
- * channels, promote card and hosts, titled with the repo's name and state line. Software
- * updates are not scoped to a repo, so the one panel still sits above these, when there is one.
- */
-function RepoSections({ repos, snap, now }: { repos: RepoView[]; snap: Snapshot; now: number }) {
-  const updates = useUpdates();
-  const group = useGroupMode();
+/** Which repo's rail is shown, for a server managing several. Jumps to that repo's own default
+ * channel (its promote target, else its first). */
+function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]; active: string }) {
   return (
-    <>
-      {updates !== null && updates.software.length > 0 && <UpdatesCard updates={updates} now={now} />}
-      {repos.map((repo) => (
-        <Section
-          key={repo.name}
-          title={<RepoHeading repo={repo} />}
-          icon={Channel}
-          label={repo.name}
-          actions={<GroupToggle {...group} />}
-        >
-          <ChannelStrip
-            channels={snap.channels.filter((c) => (c.repo ?? "default") === repo.name)}
-            pair={repo.promote}
-            candidate={repo.promote_candidate}
-            repo={repo.name}
-            now={now}
-          />
-          <div className="mt-4">
-            <HostTable
-              hosts={snap.hosts.filter((h) => (h.repo ?? "default") === repo.name)}
-              now={now}
-              promote={repo.promote}
-              mode={group.mode}
-            />
-          </div>
-        </Section>
-      ))}
-    </>
-  );
-}
-
-/** A repo section's heading: its name, then its state line in amber when it is not `ok`. */
-function RepoHeading({ repo }: { repo: RepoView }) {
-  const ok = repo.state === "ok";
-  return (
-    <>
-      {repo.name}
-      <span
-        data-repo-state
-        className={cn(
-          "ml-2 font-sans text-[11px] font-normal tracking-normal normal-case",
-          ok ? "text-muted" : "text-warn",
-        )}
-      >
-        {repo.state}
-      </span>
-    </>
+    <div role="tablist" aria-label="Repo" className="flex gap-1.5">
+      {repos.map((name) => {
+        const channel = defaultChannelOfRepo(snap, name);
+        const state = resolveRepo(snap, name).state;
+        return (
+          <button
+            key={name}
+            type="button"
+            role="tab"
+            aria-selected={name === active}
+            data-repo={name}
+            onClick={() => channel !== null && goToFleet(name, channel)}
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-[11.5px] font-semibold",
+              name === active ? "border-accent text-accent bg-accent-soft" : "border-line text-muted hover:text-fg",
+            )}
+          >
+            {name}
+            {state !== "ok" && (
+              <span data-repo-state className="text-warn ml-1.5 font-normal normal-case">
+                {state}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// Several repos on the dashboard (design 6.4): one section per repo, keyed and routed by
-// (repo, name) so same-named channels in different repos never collide.
+// Several repos on the rail (design 6.4, ported to the Rail fleet view): a repo tab switches
+// which repo's rail+inspector is shown (one at a time — the commit history is repo-scoped),
+// keyed and routed by (repo, name) so same-named channels in different repos never collide.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelView } from "@/bindings/ChannelView";
@@ -12,7 +13,10 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { shortRev } from "@/lib/format";
 import { fakeActions, host, me, NOW, withActions } from "./helpers";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  location.hash = "";
+});
 
 const channel = (repo: string, name: string, head: string): ChannelView => ({
   name,
@@ -60,59 +64,64 @@ function show(snap: Snapshot) {
   return render(withActions(fakeActions(), <DashboardPage />, { snapshot: snap }));
 }
 
-function sectionFor(container: Element, repoName: string): Element {
-  const section = container.querySelector(`section[aria-label="${repoName}"]`);
-  if (section === null) throw new Error(`no section for ${repoName}`);
-  return section;
+function repoTab(container: Element, repoName: string): HTMLElement {
+  const tab = container.querySelector(`[role="tab"][data-repo="${repoName}"]`);
+  if (tab === null) throw new Error(`no repo tab for ${repoName}`);
+  return tab as HTMLElement;
+}
+
+/** Clicks a tab (which navigates by setting `location.hash`) and lets the `hashchange`
+ * listener's state update flush before the next assertion. */
+async function clickTab(el: HTMLElement) {
+  fireEvent.click(el);
+  await act(async () => {
+    await new Promise((r) => setTimeout(r));
+  });
 }
 
 describe("several repos on the dashboard", () => {
-  it("renders one section per repo, in snapshot order, each with only its own hosts", () => {
+  it("defaults to the first repo's own default channel, with only its own hosts", () => {
     const { container } = show(twoRepoSnap());
-    // One heading per repo (snapshot order), then Audit: never two sections per repo.
-    const headings = [...container.querySelectorAll("h2")];
-    expect(headings).toHaveLength(3);
-    expect(headings[0].textContent).toMatch(/^servers/);
-    expect(headings[1].textContent).toMatch(/^workstations/);
-    expect(headings[2].textContent).toBe("Audit");
-    const servers = sectionFor(container, "servers");
-    const workstations = sectionFor(container, "workstations");
-    expect(servers.textContent).toContain("atlas");
-    expect(servers.textContent).not.toContain("laptop");
-    expect(workstations.textContent).toContain("laptop");
-    expect(workstations.textContent).not.toContain("atlas");
+    expect(repoTab(container, "servers").getAttribute("aria-selected")).toBe("true");
+    expect(repoTab(container, "workstations").getAttribute("aria-selected")).toBe("false");
+    expect(container.textContent).toContain("atlas");
+    expect(container.textContent).not.toContain("laptop");
   });
 
-  it("turns a repo's state line amber when it is not ok", () => {
+  it("switches which repo's rail+inspector shows on a repo tab click, never both at once", async () => {
+    const { container } = show(twoRepoSnap());
+    await clickTab(repoTab(container, "workstations"));
+    expect(repoTab(container, "workstations").getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("laptop");
+    expect(container.textContent).not.toContain("atlas");
+  });
+
+  it("turns a repo's tab state amber when it is not ok", () => {
     const snap = twoRepoSnap();
     snap.repos = [
       repoView({ name: "servers", state: "ok" }),
       repoView({ name: "workstations", state: "eval failed: timed out", promote: null, promote_candidate: null }),
     ];
     const { container } = show(snap);
-    const serversState = sectionFor(container, "servers").querySelector("[data-repo-state]")!;
-    const workstationsState = sectionFor(container, "workstations").querySelector("[data-repo-state]")!;
-    expect(serversState.className).not.toContain("text-warn");
+    expect(repoTab(container, "servers").querySelector("[data-repo-state]")).toBeNull();
+    const workstationsState = repoTab(container, "workstations").querySelector("[data-repo-state]")!;
     expect(workstationsState.className).toContain("text-warn");
     expect(workstationsState.textContent).toBe("eval failed: timed out");
   });
 
-  it("keeps separate cards for the same channel name in two repos", () => {
+  it("keeps separate channel histories and promote pairs for the same channel name in two repos", async () => {
     const { container } = show(twoRepoSnap());
-    const servers = sectionFor(container, "servers");
-    const workstations = sectionFor(container, "workstations");
-    expect(servers.querySelectorAll('[data-channel="stable"]')).toHaveLength(1);
-    expect(workstations.querySelectorAll('[data-channel="stable"]')).toHaveLength(1);
-    // Each repo's own head commit shows under its own card, never the other repo's.
-    expect(servers.textContent).toContain(shortRev("b".repeat(40)));
-    expect(servers.textContent).not.toContain(shortRev("d".repeat(40)));
-    expect(workstations.textContent).toContain(shortRev("d".repeat(40)));
-    expect(workstations.textContent).not.toContain(shortRev("b".repeat(40)));
-    // Each repo's own promote pair decides its own promote card: servers has one configured,
-    // workstations (promote off in this fixture) gets none at all.
-    const buttonText = (s: Element) => [...s.querySelectorAll("button")].map((b) => b.textContent);
-    expect(buttonText(servers).some((t) => t?.includes("Promote"))).toBe(true);
-    expect(buttonText(workstations).some((t) => t?.includes("Promote"))).toBe(false);
+    // servers defaults to its promote target "stable" (head b), with its own promote button.
+    expect(container.textContent).toContain(shortRev("b".repeat(40)));
+    expect(container.textContent).not.toContain(shortRev("d".repeat(40)));
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Promote"))).toBe(true);
+
+    await clickTab(repoTab(container, "workstations"));
+    // workstations has no promote pair configured in this fixture, and defaults to its first
+    // channel "unstable" (head c) since it has no promote target to prefer.
+    expect(container.textContent).toContain(shortRev("c".repeat(40)));
+    expect(container.textContent).not.toContain(shortRev("b".repeat(40)));
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("Promote"))).toBe(false);
   });
 
   it("looks exactly as today when the server's snapshot has no repos field at all", () => {
@@ -129,8 +138,13 @@ describe("several repos on the dashboard", () => {
       services: [],
     } as unknown as Snapshot; // an old server never sends `repos` at all
     const { container } = show(oldServerSnap);
+    // No repo tabs for the single implicit "default" repo, and both its machines show (the
+    // Machines table is repo-wide, not channel-scoped).
+    expect(container.querySelector('[role="tablist"][aria-label="Repo"]')).toBeNull();
+    expect(container.textContent).toContain("desktop");
+    expect(container.textContent).toContain("router");
     const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
-    expect(headings).toEqual(["Channels", "Machines", "Audit"]);
+    expect(headings).toEqual(["Machines", "Audit"]);
   });
 });
 

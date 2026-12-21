@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+// The rail + inspector (design "Rail"): commit rows render with their build state, subject and
+// age; machines pin under the commit they run, loud when failed or offline; selecting a commit
+// or a machine drives the inspector, and the route carries the selection.
+import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { afterEach, describe, expect, it } from "vitest";
+import type { BuildView } from "@/bindings/BuildView";
+import type { ChannelView } from "@/bindings/ChannelView";
+import { InspectorPane } from "@/components/rail/InspectorPane";
+import { RailPane } from "@/components/rail/RailPane";
+import { buildKind, defaultChannelOfRepo, hostsAt, missingCommits, orphanHosts } from "@/lib/rail";
+import { fleetHash, parseFleetRoute } from "@/lib/railRoute";
+import { shortRev } from "@/lib/format";
+import { fakeActions, host, NOW, withActions } from "./helpers";
+
+afterEach(() => {
+  cleanup();
+  location.hash = "";
+});
+
+const HEAD = "a".repeat(40);
+const PREV = "b".repeat(40);
+const OLDER = "c".repeat(40);
+
+const build = (over: Partial<BuildView>): BuildView => ({
+  commit: HEAD,
+  repo: "default",
+  subject: "feat: a commit",
+  building: [],
+  head_of: ["stable"],
+  cached_for: [],
+  hosts: [{ name: "router", ok: true, path: "/nix/store/x", log: null, built_at: NOW - 60 }],
+  finished_at: NOW - 60,
+  ...over,
+});
+
+const channel = (name: string, head: string): ChannelView => ({
+  name,
+  repo: "default",
+  head,
+  head_subject: "feat: a commit",
+  build: null,
+});
+
+function renderRail({
+  builds,
+  hosts,
+  selection = { kind: "none" as const },
+}: {
+  builds: BuildView[];
+  hosts: ReturnType<typeof host>[];
+  selection?: Parameters<typeof RailPane>[0]["selection"];
+}) {
+  return render(
+    withActions(
+      fakeActions(),
+      <>
+        <RailPane
+          repo="default"
+          channel="stable"
+          channels={[channel("stable", HEAD)]}
+          channelView={channel("stable", HEAD)}
+          builds={builds}
+          hosts={hosts}
+          pair={null}
+          candidate={null}
+          selection={selection}
+          now={NOW}
+          hidden={false}
+        />
+      </>,
+    ),
+  );
+}
+
+function renderInspector({
+  builds,
+  hosts,
+  selection = { kind: "none" as const },
+}: {
+  builds: BuildView[];
+  hosts: ReturnType<typeof host>[];
+  selection?: Parameters<typeof InspectorPane>[0]["selection"];
+}) {
+  return render(
+    withActions(
+      fakeActions(),
+      <InspectorPane
+        repo="default"
+        channel="stable"
+        pair={null}
+        hosts={hosts}
+        builds={builds}
+        selection={selection}
+        now={NOW}
+        hidden={false}
+      />,
+    ),
+  );
+}
+
+describe("the rail's commit rows", () => {
+  it("renders the hash, subject and age, newest first", () => {
+    const { container } = renderRail({
+      builds: [build({ commit: HEAD, subject: "feat: head" }), build({ commit: PREV, subject: "fix: prev", finished_at: NOW - 3600 })],
+      hosts: [],
+    });
+    const rows = [...container.querySelectorAll("[data-commit]")];
+    expect(rows.map((r) => r.getAttribute("data-commit"))).toEqual([HEAD, PREV]);
+    expect(rows[0].textContent).toContain(shortRev(HEAD));
+    expect(rows[0].textContent).toContain("feat: head");
+    expect(rows[0].textContent).toContain("1m ago");
+    expect(rows[1].textContent).toContain("1h ago");
+  });
+
+  it("marks a row failed when any of its hosts failed, ok when all built, cached with no results", () => {
+    const { container } = renderRail({
+      builds: [
+        build({ commit: HEAD, hosts: [{ name: "router", ok: false, path: null, log: "boom", built_at: NOW }] }),
+        build({ commit: PREV, hosts: [{ name: "router", ok: true, path: "/x", log: null, built_at: NOW }] }),
+        build({ commit: OLDER, hosts: [] }),
+      ],
+      hosts: [],
+    });
+    const kindOf = (c: string) => container.querySelector(`[data-commit="${c}"]`)!.getAttribute("data-build");
+    expect(kindOf(HEAD)).toBe("failed");
+    expect(kindOf(PREV)).toBe("ok");
+    expect(kindOf(OLDER)).toBe("cached");
+  });
+
+  it("pins the machines running a commit, loud when offline or apply failed", () => {
+    const ok = host({ name: "cache", running: HEAD });
+    const failed = host({ name: "router", running: HEAD, last_apply: { apply_id: "a1", commit: HEAD, state: "failed", skip_reason: null, message: "x", exit_code: 1, started_at: NOW, finished_at: NOW } });
+    const offline = host({ name: "nas", running: HEAD, online: "off" });
+    const { container } = renderRail({ builds: [build({ commit: HEAD })], hosts: [ok, failed, offline] });
+    const row = container.querySelector(`[data-commit="${HEAD}"]`)!;
+    expect(row.textContent).toContain("cache");
+    expect(row.textContent).toContain("router");
+    expect(row.textContent).toContain("nas");
+    const pinClass = (name: string) =>
+      [...row.querySelectorAll("span")].find((s) => s.textContent === name)!.className;
+    expect(pinClass("cache")).not.toContain("text-bad");
+    expect(pinClass("router")).toContain("text-bad");
+    expect(pinClass("nas")).toContain("text-bad");
+  });
+
+  it("selecting a row navigates to that commit", () => {
+    const { container } = renderRail({ builds: [build({ commit: HEAD })], hosts: [] });
+    fireEvent.click(container.querySelector(`[data-commit="${HEAD}"]`)!);
+    expect(location.hash).toBe(fleetHash("default", "stable", { kind: "commit", commit: HEAD }));
+    expect(parseFleetRoute(location.hash)).toEqual({ repo: "default", channel: "stable", selection: { kind: "commit", commit: HEAD } });
+  });
+});
+
+describe("the inspector's selection", () => {
+  it("shows the Machines table when nothing is selected", () => {
+    const { container } = renderInspector({
+      builds: [build({ commit: HEAD })],
+      hosts: [host({ name: "cache", channel: "stable" })],
+    });
+    expect(screen.getByText("Machines")).toBeTruthy();
+    expect(container.textContent).toContain("cache");
+    expect(screen.queryByText(/back to/)).toBeNull();
+  });
+
+  it("shows the commit's detail, with a back link, when a commit is selected", () => {
+    const pinned = host({ name: "cache", running: HEAD });
+    const { container } = renderInspector({
+      builds: [build({ commit: HEAD, subject: "feat: the selected commit" })],
+      hosts: [pinned],
+      selection: { kind: "commit", commit: HEAD },
+    });
+    expect(container.querySelector("h1")!.textContent).toBe("feat: the selected commit");
+    expect(screen.getByText("Machines pinned here")).toBeTruthy();
+    const back = screen.getByText(/back to/);
+    expect(back.getAttribute("href")).toBe(fleetHash("default", "stable"));
+  });
+
+  it("shows the machine's detail, with its missing commits, when a machine is selected", () => {
+    const behind = host({ name: "nas", behind: 1 });
+    const { container } = renderInspector({
+      builds: [build({ commit: HEAD, subject: "feat: newest" })],
+      hosts: [behind],
+      selection: { kind: "machine", name: "nas" },
+    });
+    expect(container.querySelector("h1")!.textContent).toContain("nas");
+    expect(screen.getByText("Missing 1 commit")).toBeTruthy();
+    expect(container.textContent).toContain("feat: newest");
+  });
+});
+
+describe("lib/rail helpers", () => {
+  it("buildKind: building beats failed beats ok beats cached", () => {
+    expect(buildKind(build({ building: ["stable"] }), "stable")).toBe("building");
+    expect(buildKind(build({ hosts: [{ name: "a", ok: false, path: null, log: null, built_at: NOW }] }), "stable")).toBe(
+      "failed",
+    );
+    expect(buildKind(build({ hosts: [{ name: "a", ok: true, path: "/x", log: null, built_at: NOW }] }), "stable")).toBe(
+      "ok",
+    );
+    expect(buildKind(build({ hosts: [] }), "stable")).toBe("cached");
+  });
+
+  it("hostsAt: only the hosts running exactly that commit", () => {
+    const a = host({ name: "a", running: HEAD });
+    const b = host({ name: "b", running: PREV });
+    expect(hostsAt([a, b], HEAD)).toEqual([a]);
+  });
+
+  it("orphanHosts: hosts whose running commit is outside the visible builds", () => {
+    const inWindow = host({ name: "a", running: HEAD });
+    const outside = host({ name: "b", running: OLDER });
+    expect(orphanHosts([inWindow, outside], "default", [build({ commit: HEAD })]).map((h) => h.name)).toEqual(["b"]);
+  });
+
+  it("missingCommits: the newest `behind` rows of the repo's history", () => {
+    const builds = [build({ commit: HEAD }), build({ commit: PREV }), build({ commit: OLDER })];
+    expect(missingCommits(builds, "default", 2).map((b) => b.commit)).toEqual([HEAD, PREV]);
+    expect(missingCommits(builds, "default", 0)).toEqual([]);
+  });
+
+  it("defaultChannelOfRepo: the promote target when it is one of the repo's channels, else the first", () => {
+    const snap = {
+      channels: [channel("unstable", HEAD), channel("stable", PREV)],
+      repos: [{ name: "default", hosts: 0, state: "ok", heads: {}, promote: { from: "unstable", to: "stable" }, promote_candidate: null }],
+      hosts: [],
+      promote_candidate: null,
+      promote: null,
+      viewer: "a",
+      demo: false,
+      services: [],
+    };
+    expect(defaultChannelOfRepo(snap, "default")).toBe("stable");
+    expect(defaultChannelOfRepo({ ...snap, repos: [] }, "default")).toBe("unstable");
+  });
+});

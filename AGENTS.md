@@ -52,13 +52,16 @@ does; `docs/operations.md` for how it is run.
     `buildLog.ts` build log merge/filter (offsets, marker and truncation
     lines), `time.ts`, `theme.ts`, `groupMode.ts` how the machines table is
     grouped, `cn.ts`, `viewer.ts` view mode and act permission from
-    `/api/me`).
+    `/api/me`, `rail.ts` the rail/inspector's view of a repo's builds and
+    hosts, `railRoute.ts` its (repo, channel, selection) URL hash route).
   - `components/ui/` (shadcn primitives in the tokens), `components/brand/`,
     `components/fleet/`, `components/builds/` (one concern per file: live
     build log/progress — `PhaseStepper`, `HostStateChips`, `StuckWarning`,
-    `BuildLogPanel`), `components/layout/`; `icons/` (Lucide under Lodestar
-    names, `BrandIcon`); `styles/tokens.css` + `styles/base.css`;
-    `bindings/` (generated).
+    `BuildLogPanel`), `components/rail/` (the Fleet page itself: `RailPane`,
+    `InspectorPane`, `CommitRow`, `CommitDetail`, `MachineDetail`,
+    `ChannelSwitcher`, `ChannelApplyPrimary`), `components/layout/`; `icons/`
+    (Lucide under Lodestar names, `BrandIcon`); `styles/tokens.css` +
+    `styles/base.css`; `bindings/` (generated).
   - Tests in `web/tests/`, by behaviour (`formatting`, `log-streaming`,
     `build-progress`, `build-log-panel`, `connection`, `components`).
 - `default.nix`: crane builds of the crates, `buildNpmPackage` of `web/`

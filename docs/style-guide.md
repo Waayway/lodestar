@@ -231,11 +231,53 @@ Components take typed props (types from `bindings/`); data and actions come only
 - **ThemeToggle**: three icon buttons (system / light / dark) with `aria-pressed`.
 - **ThemeProvider**: holds the choice, sets `<html data-theme>`, tracks the system.
 
+### `rail/`
+
+The fleet view itself (`DashboardPage`): the commit rail (left) and its inspector (right) for
+one selected (repo, channel) at a time — "the commit is the unit" (`DIRECTION.md`). Data comes
+from the existing `/api/builds/recent` (`useRecentBuilds`) and the snapshot; no new endpoint.
+Selection lives in the URL hash (`lib/railRoute`), so a commit or machine is linkable and
+back-able; below 900 px the two panes become a list → detail stack (CSS only, same breakpoint
+`HostTable` already uses).
+
+- **RailPane** `{ repo, channel, channels, channelView, builds, hosts, pair, candidate,
+  selection, now, hidden }`: the channel switch (`ChannelSwitcher`), the head commit and its
+  live build state (a pulsing row linking to the commit), failed/offline machines as loud rows,
+  the scrollable commit history (`CommitRow` each), an orphans note for a host whose running
+  commit is outside the visible window, and a promote foot (`PromoteDialog`) when the repo has
+  a candidate. `hidden` CSS-hides it below 900 px once something is selected (mobile's detail
+  view).
+- **CommitRow** `{ build: BuildView, kind: BuildKind, pinned, selected, now, onSelect }`: one
+  commit — glyph (building/ok/failed/cached), short hash, subject, its pinned machines (loud
+  when offline or failed), age. Shared by the rail's own list and a machine's "missing commits"
+  list (`MachineDetail`).
+- **ChannelSwitcher** `{ channels, active, repo }`: a tab per channel in the repo; hidden with
+  only one.
+- **ChannelApplyPrimary** `{ channel, repo?, hosts }`: the one filled primary on the fleet
+  screen, "Apply newest · N behind" (`applyChannel`). Rendered once in the inspector's header
+  and a second, small copy in the rail head that only shows below 900 px, so the button stays
+  reachable when the inspector itself does not mount (nothing selected, mobile).
+- **InspectorPane** `{ repo, channel, pair, hosts, builds, selection, now, hidden }`: nothing
+  selected shows the channel's Machines section (`GroupToggle` + `HostTable`, repo-wide — every
+  channel's hosts together, as the table always has); a commit selected shows `CommitDetail`; a
+  machine selected shows `MachineDetail`; either carries a "← back to …" link (load-bearing on
+  mobile, where this pane only mounts once something is selected).
+- **CommitDetail** `{ repo, channel, commit, build, hosts, now }`: a live build (`PhaseStepper`,
+  `HostStateChips`, `StuckWarning`, `BuildLogPanel` behind "Show live log" — reused from
+  `builds/`, not reimplemented) for the commit building now, else each host's recorded result
+  (store path, or a failed host's log behind `<details>`), then the machines pinned at that
+  commit.
+- **MachineDetail** `{ repo, channel, host, builds, now }`: status (`RunningInfo`,
+  `BehindCount`, `OnlineState`, `LastApplyInfo`, `ActivationLine`), the exact commits it is
+  missing (`CommitRow`, not just a count), tracked versions (`VersionsCell`) and the one primary
+  action (`HostActions`).
+
 ### `fleet/`
 
-There is no stat-tile component: Rail bans the stat-tile row, so the Fleet and Services pages
-fold their counts into one plain `text-muted` sentence instead (`DashboardPage`'s `Summary`,
-`ServicesPage`'s `Summary`, `PublicServicesPage`'s `Summary`).
+There is no stat-tile component: Rail bans the stat-tile row, so the Services and public Services
+pages fold their counts into one plain `text-muted` sentence instead (`ServicesPage`'s `Summary`,
+`PublicServicesPage`'s `Summary`); the Fleet page's own counts are the rail's quiet dots and the
+inspector's machine table, not a sentence.
 
 - **ChannelStrip** `{ channels, pair: PromoteChannels | null, candidate: string | null, repo? }`:
   all the channels as one strip sized to its content (never full width): each channel's pill,
@@ -243,7 +285,9 @@ fold their counts into one plain `text-muted` sentence instead (`DashboardPage`'
   `sr-only` words beside it, since a dot is colour alone), a quiet ghost "Apply newest" icon
   button (`applyChannel`), and between the promote pair `→ Promote <hash> →`. Without a
   candidate the arrows stay and the button is replaced by "nothing to promote"; a channel with
-  no head says "no head". Channels outside the pair follow after a separator.
+  no head says "no head". Channels outside the pair follow after a separator. Not on the Fleet
+  page today (the rail's own `ChannelSwitcher` + `ChannelApplyPrimary` + `PromoteDialog` cover
+  that ground); kept as a primitive other surfaces can still reach for.
 - **PromoteDialog** `{ candidate, pair: PromoteChannels, channels }` (`PromoteDialog.tsx`):
   the strip's Promote button and the confirmation behind it, which pins the commit it showed
   when it opened.
@@ -342,13 +386,14 @@ hands it `{ disabled, title }` from `useActPermission()`.
 
 ## Layout
 
-- Order on the Fleet page: header, fleet summary, Channels, Machines, Audit. The apply log
-  opens as a sheet from the right. A tab bar (Fleet, Builds, Services) sits under the header.
-- Summary tiles: four columns, two below 900 px.
-- Channels: one content-width strip, left aligned; the updates card, when there is one, sits
-  under it at full width.
-- Machines: a four-column table from 900 px with no minimum width, a list of stacked cards
-  below. Neither the page nor the table scrolls sideways at any width.
+- Order on the Fleet page: header, a repo switch (only with more than one repo), the rail +
+  inspector, the updates card (only when software is tracked), Audit. The apply log opens as a
+  sheet from the right. A tab bar (Fleet, Builds, Services) sits under the header.
+- Rail + inspector: side by side from 900 px (rail a fixed ~380 px, inspector flexes); below
+  that, whichever one the current selection calls for fills the screen, with a back link out of
+  the inspector.
+- The inspector's own Machines table: a four-column table from 900 px with no minimum width, a
+  list of stacked cards below. Neither the page nor the table scrolls sideways at any width.
 
 ## Motion and accessibility
 

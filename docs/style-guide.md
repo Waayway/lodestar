@@ -3,104 +3,84 @@
 How the dashboard looks and why, and the components it is built from. The code is the
 source of truth for values: tokens in `web/src/styles/tokens.css`, their Tailwind mapping in
 `web/src/styles/base.css`, components in `web/src/components/`. This guide explains them; keep
-the two in step. The approved mockup is `docs/plans/2026-12-08-control-room-mockup.html`.
+the two in step. The approved design is "Rail":
+`lodestar-ui-research/designs/2-rail/DIRECTION.md` and its addenda (`ICONS_ADDENDUM.md`,
+`APPLY_ADDENDUM.md`, `APPLY_STATE_ADDENDUM.md`, `SERVICES_ADDENDUM.md`), ported from the
+prototype's raw CSS into Tailwind utilities and `@theme` tokens — never copy its `style.css`
+hex or class names directly. It replaced the "Control Room" console palette
+(`docs/plans/2026-12-08-control-room-mockup.html`, now historical).
 
 ## Character
 
-The "Control Room": the dashboard reads like a console you watch a fleet from, dense and
-unlit, so the only bright things on it are the ones that mean something. Near-black panels on
-a near-black page, one blue accent for the action, and saturated state colours borrowed from
-the tools people already read all day. Every row says one thing; the rest is a grid rule.
-State colours are the only saturated colours on the page, and they always come with an icon
-and words, never colour alone.
+"Rail": the dashboard reads like `git log` for a fleet, not a console — a warm paper page,
+quiet grey rows, and a single terracotta accent reserved for the one action and for
+selection. Healthy rows are quiet text; a broken or moving one is the loud thing on the
+screen. State colours are the only saturated colours on the page, and they always come with
+an icon and words, never colour alone. No stat tiles, no monument numbers, no icon-per-row
+decoration — counts fold into a plain sentence ("12 machines · 2 updating · 1 needs
+attention") the way `docs/style-guide.md`'s own `view-sub` line always has.
 
-Control Room ships **one palette**. The old system had a light "chart" and a dark "night
-watch"; this one is dark only, so the three blocks in `tokens.css` carry the same values. The
-theme mechanism (`<html data-theme>` over `prefers-color-scheme`, `lib/theme.ts`) and the
-theme toggle are kept as they were, so a light Control Room palette can be dropped in later
-without touching components.
+Rail ships **one palette**: a light register, the mirror image of Control Room's dark-only
+choice. The three blocks in `tokens.css` carry the same values, kept that way (as Control
+Room did for a light palette) so a dark Rail palette can be dropped in later. The theme
+mechanism (`<html data-theme>` over `prefers-color-scheme`, `lib/theme.ts`) and the theme
+toggle are unchanged.
 
 ## Colour tokens
 
 Defined as CSS custom properties on `:root`, mapped into Tailwind `@theme` so components
 use utilities (`bg-panel`, `text-muted`, `border-line`, `bg-ok-soft`, `text-unstable`, ...),
-never raw hex.
+never raw hex. Token *names* are kept from Control Room (so every existing utility class
+still works); only their *values* — and a handful of new tokens Rail needs — changed.
 
 | Token | Value | Role |
 | --- | --- | --- |
-| `--bg` | `#0a0b0d` | Page |
-| `--panel` | `#121317` | Cards, table box, dialogs, sheet, the channel strip |
-| `--panel-2` | `#17181d` | A hair raised: table header, row hover |
-| `--chip` | `#17181d` | Hash chips, role chips, service tiles, audit icons, hover fill |
-| `--fg` | `#e6e7ea` | Text |
-| `--muted` | `#9a9ca6` | Secondary text, section headings, the off state |
-| `--faint` | `#5c5e68` | The dimmest tier: table headers, field labels, sub-notes (see contrast) |
-| `--line` | `#24262c` | Borders and the grid rules between rows |
-| `--line-soft` | `#1b1c21` | The faintest separators (audit rows, the updates list) |
-| `--accent` | `#2f81f7` | The one accent: buttons, the logo mark, the tab underline, focus ring |
-| `--accent-soft` | `rgba(47,129,247,.14)` | Accent wash |
-| `--accent-line` | `#2f81f7` | Accent border |
-| `--mark-bg` / `--mark-fg` | `#2f81f7` / `#ffffff` | Logo square and its star |
-| `--ok` / `--ok-soft` | `#3fb950` / `rgba(63,185,80,.14)` | Applied, online, up to date |
-| `--warn` / `--warn-soft` | `#d29922` / `rgba(210,153,34,.15)` | Skipped, behind, dirty, agent not answering |
-| `--bad` / `--bad-soft` | `#f85149` / `rgba(248,81,73,.15)` | Failed, needs attention, disconnected |
-| `--info` / `--info-soft` | `#58a6ff` / `rgba(88,166,255,.14)` | Building, connecting, queued |
-| `--hetzner` | `#e8a33d` | The `hetzner` location tag |
-| `--nix` | `#58a6ff` | The NixOS mark, and a NixOS machine's role chip |
-| `--stable` / `--stable-line` | `#e6e7ea` / `#5c5e68` | Promote target channel pill |
-| `--unstable` / `--unstable-line` | `#d29922` / `rgba(210,153,34,.6)` | Promote source channel pill |
-| `--btn-bg` / `--btn-fg` / `--btn-line` | `#2f81f7` / `#ffffff` / `#2f81f7` | Solid button |
-| `--log-bg` / `--log-fg` / `--log-cmd` | `#0a0b0d` / `#e6e7ea` / `#d29922` | Apply log |
-| `--grid` | `rgba(230,231,234,.04)` | The instrument grid on `<html>` |
-| `--overlay` | `rgba(5,6,8,.6)` | Behind dialogs and the sheet |
+| `--bg` | `#eef0f3` | Page |
+| `--panel` | `#ffffff` | Cards, table box, dialogs, sheet, the channel strip |
+| `--panel-2` / `--panel-alt` | `#f6f7f9` | Zebra/toolbar surface: table header, row hover |
+| `--chip` | `#f6f7f9` | Hash chips, service tiles, audit icons, hover fill |
+| `--fg` | `#15181c` | Text (Rail's "ink") |
+| `--muted` | `#51575f` | Secondary text ("ink-2") |
+| `--faint` | `#64686d` | The dimmest tier ("ink-3"): meta text, table headers, sub-notes |
+| `--line` | `#dfe3e8` | Borders and the rules between rows ("border") |
+| `--line-soft` | `#e8eaed` | A touch lighter than `--line` (audit rows, the updates list) |
+| `--border-strong` | `#c7cdd5` | A touch *more* visible than `--line` (hairline-strong accents) |
+| `--accent` | `#a8440f` | The one accent: buttons, the logo mark, the tab underline, focus ring |
+| `--accent-soft` | `#fbece3` | Accent wash |
+| `--mark-bg` / `--mark-fg` | `#a8440f` / `#ffffff` | Logo square and its star |
+| `--ok` / `--ok-soft` | `#1a7a4c` / `#e9f5ee` | Applied, online, up to date |
+| `--warn` / `--warn-soft` | `#8a5a00` / `#fbf1dc` | Skipped, behind, dirty, agent not answering |
+| `--bad` / `--bad-soft` | `#b31c12` / `#fbeae8` | Failed, needs attention, disconnected |
+| `--info` / `--info-soft` | `#1d5ea3` / `#e8f1fb` | Building, connecting, queued (Rail's "building") |
+| `--off` / `--off-soft` | `#6b7077` / `#eef0f3` | Off, quiet-by-design |
+| `--hetzner`, `--nix`, `--stable`, `--unstable` | `#64686d`-ish (neutral) | Rail keeps role/location/channel as plain text, never a tinted chip — these stay neutral ink tones, not a colour code |
+| `--btn-bg` / `--btn-fg` / `--btn-line` | `#a8440f` / `#ffffff` / `#a8440f` | Solid button |
+| `--log-bg` | `#14171b` | The one deliberately dark surface: the log pane |
+| `--log-fg` / `--log-ink-dim` | `#cdd3da` / `#767d87` | Log text, dimmer line numbers |
+| `--log-phase` / `--log-cmd` | `#e3b24f` | Phase marker lines in the log |
+| `--log-error` / `--log-ok` | `#ff8f80` / `#7cd198` | Error / success lines in the log |
+| `--log-border` | `#2a2f36` | Rules inside the log pane |
+| `--overlay` | `rgba(10,10,10,.35)` | Behind dialogs and the sheet |
 
-`--mark-fg`, `--grid` and `--overlay` are named versions of values the mockup wrote inline.
+Rail is flat paper, not Control Room's instrument-grid console, so the `<html>` background
+texture (the old `--grid` token drove it) was removed rather than recoloured.
 
-**Contrast** (WCAG, text on its background):
-
-| Pair | Ratio |
-| --- | --- |
-| `fg` on `panel` / `bg` | 15.0 / 15.9 |
-| `muted` on `panel` / `bg` / `chip` | 6.8 / 7.2 / 6.5 |
-| `ok` / `warn` / `bad` / `info` on `panel` | 7.3 / 7.4 / 5.5 / 7.3 |
-| `ok` / `warn` / `bad` / `info` on their `-soft` (over `panel`) | 5.9 / 5.8 / 4.7 / 5.9 |
-| `accent` on `panel` / `accent-soft` | 5.0 / 4.3 |
-| `hetzner` on `panel` | 8.6 |
-| `nix` on `chip` | 7.0 |
-| `log-fg` / `log-cmd` on `log-bg` | 15.9 / 7.8 |
-| **`faint` on `panel` / `bg`** | **2.9 / 3.1** |
-| **`btn-fg` on `btn-bg`** | **3.7** |
-
-Every tier down to `muted` clears 4.5:1. Two pairs in the approved palette do not, and they
-are the two to be deliberate about:
-
-- **`--faint` (2.9:1)** is below 4.5:1, so it may only carry text that repeats something the
-  reader can get elsewhere, or that labels a column whose content already speaks: table
-  headers, card field labels, the "N behind" sub-note (also in the status tooltip and, in the
-  card layout, as a `warn` Behind field), the last-apply age (also in the tooltip). Do not put
-  a machine's only statement of a fact in `--faint`.
-- **`--btn-fg` on `--btn-bg` (3.7:1)** is white on the accent blue, straight from the mockup.
-  It clears the 3:1 bar for user-interface components but not the 4.5:1 bar for the button's
-  own label.
-
-Both come from the approved mockup rather than from this port; raising them is a palette
-decision, not a code one.
+**Type weights**: IBM Plex Sans ships 400/500/600 (no 800), so anywhere Control Room used an
+extra-bold wordmark or tile number now uses 600 (`font-semibold`), not a browser-synthesised
+fake bold.
 
 ## Typography
 
-Bundled with `@fontsource` (no font CDN): Manrope 400/500/600/700/800 and JetBrains Mono
-400/500/700. Tailwind: `font-sans`, `font-mono`. There is **no third face**: what the old
-system set in a serif "display" face is Manrope at 700 or 800 now, and the `--display*`
-tokens and the `font-display` utility are gone.
+Self-hosted (no font CDN, vendored under `web/src/styles/fonts/`, wired with `@font-face` in
+`base.css`): IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500. Tailwind: `font-sans`,
+`font-mono`. There is **no third face**.
 
 | Use | Face | Size / weight | Notes |
 | --- | --- | --- | --- |
-| Wordmark `lodestar` | Sans | 24 px / 800 | `tracking-tight`; the page's only `h1` |
-| Section heading | Sans | 11.5 px / 700 | Uppercase, `tracking-label` (.14em), `text-muted`, rule after |
+| Wordmark `lodestar` | Sans | 24 px / 600 | `tracking-tight`; the page's only `h1` |
+| Section heading | Sans | 12 px / 600 | Sentence case, no tracking, `text-muted`, rule after (not uppercase — Rail's `section.block h2`) |
 | Table header | Sans | 10 px / 700 | Uppercase, `tracking-label`, `text-faint`, on `panel-2` |
 | Card field label | Sans | 10.5 px / 700 | Uppercase, `tracking-label`, `text-faint` |
-| Stat number | Mono | 21 px / 700 | Tabular figures: the numbers line up like a ledger |
-| Stat label | Sans | 10.5 px | Uppercase, `tracking-label`, `text-muted` |
 | Body | Sans | 13.5 px / 400, line-height 1.5 | |
 | Machine name | Sans | 13.5 px / 700 | |
 | Labels, pills, buttons (sm) | Sans | 11–12.5 px | Buttons 600 |
@@ -117,13 +97,12 @@ Anything that is a number, a hash or a channel name is mono, so columns of them 
 - Cards and tiles: 16 px padding (tiles 14×16), children 10 px apart.
 - Table cells 10×12 px, header cells 8×12 px: tighter than the old system, so more machines
   fit on a screen.
-- Radii: `--r` 3 px (`rounded-md`: cards, tiles, table box, dialogs, role chips, the logo
-  mark), `--r-sm` 2 px (`rounded-sm`: buttons, badges, hash chips), full round for pills, the
-  toggle and status dots.
+- Radii: Rail's two only — `--r` 9 px (`rounded-md`: cards, tables, dialogs, the log pane, the
+  logo mark), `--r-sm` 4 px (`rounded-sm`: buttons, badges, hash chips), full round for pills,
+  the toggle and status dots.
 - Rows are separated by solid 1 px `--line` rules and lift to `--panel-2` under the pointer.
   Nothing is dotted; the grid is the structure.
-- The instrument grid: 1 px `--grid` lines every 32 px, on `<html>` so it covers the whole
-  canvas. Panels sit on it opaque, so it never runs under text.
+- No background texture on `<html>`: Rail is flat paper, not Control Room's instrument grid.
 
 ## State system
 
@@ -247,22 +226,24 @@ Components take typed props (types from `bindings/`); data and actions come only
 
 ### `brand/`
 
-- **Logo** `{ children? }`: the star mark on an accent square and the wordmark in Manrope 800
+- **Logo** `{ children? }`: the star mark on an accent square and the wordmark in Plex Sans 600
   (`h1`); `children` is the small line under it. **StarMark** `{ className? }`.
 - **ThemeToggle**: three icon buttons (system / light / dark) with `aria-pressed`.
 - **ThemeProvider**: holds the choice, sets `<html data-theme>`, tracks the system.
 
 ### `fleet/`
 
-- **StatTile** `{ icon, value, label, tone: Tone, spin? }`: one number of the fleet summary,
-  the number in mono 700, the label uppercase.
-- **ChannelStrip** `{ channels, pair: PromoteChannels | null, candidate: string | null }`: all
-  the channels as one strip sized to its content (never full width): each channel's pill and
+There is no stat-tile component: Rail bans the stat-tile row, so the Fleet and Services pages
+fold their counts into one plain `text-muted` sentence instead (`DashboardPage`'s `Summary`,
+`ServicesPage`'s `Summary`, `PublicServicesPage`'s `Summary`).
+
+- **ChannelStrip** `{ channels, pair: PromoteChannels | null, candidate: string | null, repo? }`:
+  all the channels as one strip sized to its content (never full width): each channel's pill,
   the commit at its head, a pulsing `info` dot while the builder works on that head (with
-  `sr-only` words beside it, since a dot is colour alone), and between the promote pair
-  `→ Promote <hash> →`. Without a candidate the arrows stay and the button is replaced by
-  "nothing to promote"; a channel with no head says "no head". Channels outside the pair
-  follow after a separator.
+  `sr-only` words beside it, since a dot is colour alone), a quiet ghost "Apply newest" icon
+  button (`applyChannel`), and between the promote pair `→ Promote <hash> →`. Without a
+  candidate the arrows stay and the button is replaced by "nothing to promote"; a channel with
+  no head says "no head". Channels outside the pair follow after a separator.
 - **PromoteDialog** `{ candidate, pair: PromoteChannels, channels }` (`PromoteDialog.tsx`):
   the strip's Promote button and the confirmation behind it, which pins the commit it showed
   when it opened.
@@ -270,9 +251,10 @@ Components take typed props (types from `bindings/`); data and actions come only
   (`groupHosts(hosts, mode)`), each section by channel then name, empty sections left out.
   `"status"` sections are "needs attention", "updating", "off", "ok"; `"type"` sections are
   "servers" and "workstations", a machine that does not say what it is reading as a server, as
-  its role chip does. A section's heading is a slim uppercase label in the section's own colour
-  with the count beside it (`hostGroupTone`); the type sections stay muted, since what a
-  machine is says nothing about its state. An empty state when there are no machines. Renders
+  its machine-kind cluster's role glyph does. A section's heading is a slim label in the
+  section's own colour with the count beside it (`hostGroupTone`); the type sections stay
+  muted, since what a machine is says nothing about its state. An empty state when there are
+  no machines. Renders
   the table (from 900 px) and the card list (below 900 px) with the same sections in the same
   order; CSS shows the one that fits.
 - **GroupToggle** `{ mode, setMode }`: what the machines table groups by, as two words
@@ -295,10 +277,11 @@ Components take typed props (types from `bindings/`); data and actions come only
   Online, Running, Behind, Software, Last apply and Last activation as label/value pairs, and
   the actions full width at the bottom; the same state stripe.
 - **HostParts** (`fleet/HostParts.tsx`): the pieces both layouts are built from, so they
-  can't drift apart: `MachineIdentity` (role chip; the name, never broken, with its
-  `ChannelPill` beside it; the `LocationTag` under them), `LocationTag`, `HostStatus`,
-  `RunningInfo`, `LastApplyInfo`, `ActivationLine`, `HostActions` (`wide` for cards; holds the
-  "Sending" state) and `hostStripe`.
+  can't drift apart: `MachineIdentity` (the `MachineKindIcons` cluster, then the name, never
+  broken, with its `ChannelPill` beside it), `MachineKindIcons` (role/location/darwin-apple
+  per `ICONS_ADDENDUM.md`, always `text-faint`), `HostStatus`, `RunningInfo`, `LastApplyInfo`,
+  `ActivationLine`, `HostActions` (`wide` for cards; holds the "Sending" state) and
+  `hostStripe`.
 - **StatusBadge** `{ apply: ApplyRecord | null, flakePath? }`: one apply's state on its own
   (the log sheet). A machine's row uses `HostStatus`, which folds the apply, the online state
   and how far behind into one line.
@@ -323,7 +306,7 @@ Components take typed props (types from `bindings/`); data and actions come only
   the sub line.
 - **ServiceIcon** `{ icon, title }`: the 34 px chip. A known Simple Icons slug renders the
   brand mark in `currentColor`; otherwise a Lodestar icon of that name; otherwise the title's
-  first letter in Manrope 800.
+  first letter in Plex Sans 600.
 - **PublicServiceCard** `{ service: PublicService, now }`: the `ServiceCard` for anonymous
   visitors: the stripe, the icon tile, the title as plain text (no link, no URL, no host), the
   description, a `Badge` (`Up` / `Down` / `Unknown`) and the `stateSince` line.
@@ -335,9 +318,11 @@ Components take typed props (types from `bindings/`); data and actions come only
 - **NavTabs** `{ route, downCount, fleet? = true }`: the Fleet, Builds and Services tabs under
   the header; Services carries a `bad` chip with the number of down services.
 - **PageShell** `{ route, loading, children }`: the frame the pages share.
-- **Section** `{ title, icon?, label?, actions?, children }`: small uppercase heading with a
-  rule to the right edge; `actions` is a control at the right end of the heading row, after the
-  rule (the Machines section's `GroupToggle`). **SectionHeading** for a heading inside a card.
+- **Section** `{ title, icon?, label?, actions?, children }`: a small, quiet sentence-case
+  heading with a rule to the right edge (Rail's `section.block h2`, not Control Room's
+  uppercase instrument label); `actions` is a control at the right end of the heading row,
+  after the rule (the Machines section's `GroupToggle`). **SectionHeading** for a heading
+  inside a card.
 - **EmptyState** `{ title, children? }`: dashed box, muted text.
 - **ErrorState** `{ title, icon?, tone? = "bad", children? }`; `role="alert"`.
 

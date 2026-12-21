@@ -4,13 +4,12 @@ import { ChannelStrip } from "@/components/fleet/ChannelStrip";
 import { GroupToggle } from "@/components/fleet/GroupToggle";
 import { HostTable } from "@/components/fleet/HostTable";
 import { UpdatesCard } from "@/components/fleet/UpdatesCard";
-import { StatTile } from "@/components/fleet/StatTile";
 import { PageShell } from "@/components/layout/PageShell";
 import { Section } from "@/components/layout/Section";
 import { useAudit, useUpdates } from "@/connection/hooks";
-import { Applied, Attention, Audit, Building, Channel, Machines } from "@/icons";
+import { Audit, Channel, Machines } from "@/icons";
 import { cn } from "@/lib/cn";
-import { fleetCounts } from "@/lib/format";
+import { count, fleetCounts } from "@/lib/format";
 import { useGroupMode } from "@/lib/groupMode";
 import { useNow } from "@/lib/time";
 import type { RepoView } from "@/bindings/RepoView";
@@ -26,7 +25,7 @@ export function DashboardPage() {
         const repos = snap.repos ?? [];
         return (
           <>
-            <Stats snap={snap} />
+            <Summary snap={snap} />
             {repos.length > 1 ? (
               <RepoSections repos={repos} snap={snap} now={now} />
             ) : (
@@ -45,16 +44,17 @@ export function DashboardPage() {
   );
 }
 
-function Stats({ snap }: { snap: Snapshot }) {
+/**
+ * One quiet sentence, not a stat-tile row (Rail: counts are read, not monumentalised). Only
+ * the facts worth a second glance show up at all; a fully healthy fleet reads as one phrase.
+ */
+function Summary({ snap }: { snap: Snapshot }) {
   const c = fleetCounts(snap.hosts);
-  return (
-    <section aria-label="Fleet summary" className="grid grid-cols-2 gap-3 min-[900px]:grid-cols-4">
-      <StatTile icon={Machines} tone="accent" value={c.total} label={c.total === 1 ? "machine" : "machines"} />
-      <StatTile icon={Applied} tone="ok" value={c.upToDate} label="up to date" />
-      <StatTile icon={Building} tone="info" value={c.updating} label="updating" spin={c.updating > 0} />
-      <StatTile icon={Attention} tone="bad" value={c.attention} label="need attention" />
-    </section>
-  );
+  const bits = [count(c.total, "machine")];
+  if (c.updating > 0) bits.push(`${c.updating} updating`);
+  if (c.attention > 0) bits.push(`${c.attention} need attention`);
+  if (c.upToDate > 0) bits.push(`${c.upToDate} up to date`);
+  return <p className="text-muted m-0 text-[12.5px]">{bits.join(" · ")}</p>;
 }
 
 /**

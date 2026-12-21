@@ -2,14 +2,42 @@
 @import "tw-animate-css";
 @import "./tokens.css";
 
-@import "@fontsource/manrope/latin-400.css";
-@import "@fontsource/manrope/latin-500.css";
-@import "@fontsource/manrope/latin-600.css";
-@import "@fontsource/manrope/latin-700.css";
-@import "@fontsource/manrope/latin-800.css";
-@import "@fontsource/jetbrains-mono/latin-400.css";
-@import "@fontsource/jetbrains-mono/latin-500.css";
-@import "@fontsource/jetbrains-mono/latin-700.css";
+/* Self-hosted IBM Plex (Rail's type), vendored under styles/fonts/ — no font CDN at runtime. */
+@font-face {
+  font-family: "Plex Sans";
+  src: url("./fonts/plex-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Plex Sans";
+  src: url("./fonts/plex-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Plex Sans";
+  src: url("./fonts/plex-sans-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Plex Mono";
+  src: url("./fonts/plex-mono-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Plex Mono";
+  src: url("./fonts/plex-mono-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
 
 /* `dark:` follows the same rule as tokens.css: the data-theme override, else the system. */
 @custom-variant dark {
@@ -31,12 +59,14 @@
   --color-bg: var(--bg);
   --color-panel: var(--panel);
   --color-panel-2: var(--panel-2);
+  --color-panel-alt: var(--panel-alt);
   --color-chip: var(--chip);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-line: var(--line);
   --color-line-soft: var(--line-soft);
+  --color-border-strong: var(--border-strong);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-line: var(--accent-line);
@@ -50,6 +80,8 @@
   --color-bad-soft: var(--bad-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-off: var(--off);
+  --color-off-soft: var(--off-soft);
   --color-hetzner: var(--hetzner);
   --color-nix: var(--nix);
   --color-stable: var(--stable);
@@ -62,6 +94,11 @@
   --color-log-bg: var(--log-bg);
   --color-log-fg: var(--log-fg);
   --color-log-cmd: var(--log-cmd);
+  --color-log-ink-dim: var(--log-ink-dim);
+  --color-log-phase: var(--log-phase);
+  --color-log-error: var(--log-error);
+  --color-log-ok: var(--log-ok);
+  --color-log-border: var(--log-border);
   --color-overlay: var(--overlay);
 
   --font-sans: var(--font);
@@ -82,14 +119,9 @@
   * {
     @apply border-line outline-accent/60;
   }
-  /* On <html>, so the instrument grid covers the whole canvas however short the page is. */
+  /* Rail is flat paper, not Control Room's instrument-grid console: no background texture. */
   html {
     background-color: var(--bg);
-    /* The instrument grid: 32 px squares, barely there over the near-black page. */
-    background-image:
-      linear-gradient(var(--grid) 1px, transparent 1px),
-      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-    background-size: 32px 32px;
   }
   body {
     @apply text-fg font-sans antialiased;

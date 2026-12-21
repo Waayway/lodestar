@@ -17,6 +17,10 @@ import { GROUP_KEY } from "@/lib/groupMode";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { apply, fakeActions, host, iconOf, NOW, REV, withActions } from "./helpers";
 
+/** The Lucide icon on an svg element itself, by its `lucide-<name>` class (cf. `iconOf`, which
+ * looks for a descendant svg instead — the machine-kind cluster's children are the icons). */
+const svgIconOf = (el: Element) => [...el.classList].find((c) => c.startsWith("lucide-") && c !== "lucide-icon");
+
 function renderRow(h: HostView, actions = fakeActions()) {
   const r = render(
     withActions(
@@ -90,7 +94,7 @@ describe("OnlineState", () => {
 });
 
 describe("HostRow display", () => {
-  it("shows the machine, its role, channel, location, status and when it last applied", () => {
+  it("shows the machine, its kind cluster, channel, status and when it last applied", () => {
     renderRow(
       host({
         os: "darwin",
@@ -103,10 +107,10 @@ describe("HostRow display", () => {
     const row = document.querySelector("tr")!;
     expect(row.getAttribute("data-tone")).toBe("failed");
     expect(screen.getByText("desktop")).toBeTruthy();
-    // One mark carries both: the laptop glyph for the role, the OS in its label.
-    expect(iconOf(screen.getByRole("img", { name: "macOS workstation" }).parentElement!)).toBe("lucide-laptop");
+    // The machine-kind cluster (ICONS_ADDENDUM.md): role, location, then an apple for darwin.
+    const cluster = screen.getByRole("img", { name: "workstation · home · macOS" });
+    expect([...cluster.children].map(svgIconOf)).toEqual(["lucide-laptop", "lucide-house", "lucide-apple"]);
     expect(row.querySelector("[data-role=unstable]")!.textContent).toBe("unstable");
-    expect(screen.getByText("home")).toBeTruthy();
     expect(row.querySelector("[data-status]")!.getAttribute("data-status")).toBe("failed");
     expect(screen.getByText("Build failed (exit 1)")).toBeTruthy();
     // 10m ago, from the fixture's started_at.
@@ -121,26 +125,20 @@ describe("HostRow display", () => {
     expect(container.textContent).not.toContain("1.90.0");
   });
 
-  it("the role mark is a server when the host says nothing, and home is the default location", () => {
+  it("the kind cluster is a quiet server at home when the host says nothing, linux gets no third glyph", () => {
     renderRow(host({ os: "nixos", role: null, location: null }));
-    const mark = screen.getByRole("img", { name: "NixOS" });
-    expect(iconOf(mark.parentElement!)).toBe("lucide-server");
-    expect(mark.classList.contains("text-nix")).toBe(true);
-    expect(screen.getByText("home")).toBeTruthy();
+    const cluster = screen.getByRole("img", { name: "server · home" });
+    expect([...cluster.children].map(svgIconOf)).toEqual(["lucide-server", "lucide-house"]);
+    // Neutral grey always, never the OS/state tint Control Room used.
+    expect(cluster.className).toContain("text-faint");
   });
 
-  it("tints a Hetzner machine's location and gives it the cloud mark", () => {
-    const { container } = renderRow(host({ location: "hetzner" }));
-    const tag = [...container.querySelectorAll("span")].find((s) => s.textContent === "hetzner")!;
-    expect(tag.className).toContain("text-hetzner");
-    expect(iconOf(tag)).toBe("lucide-cloud");
-  });
-
-  it("another location is quiet, with the cloud mark and its own word", () => {
-    const { container } = renderRow(host({ location: "office" }));
-    const tag = [...container.querySelectorAll("span")].find((s) => s.textContent === "office")!;
-    expect(tag.className).toContain("text-faint");
-    expect(iconOf(tag)).toBe("lucide-cloud");
+  it("gives a non-home location the cloud mark, same neutral colour as home", () => {
+    renderRow(host({ location: "hetzner" }));
+    const cluster = screen.getByRole("img", { name: "server · hetzner" });
+    expect([...cluster.children].map(svgIconOf)).toContain("lucide-cloud");
+    expect(cluster.className).toContain("text-faint");
+    expect(cluster.className).not.toContain("text-hetzner");
   });
 });
 
@@ -429,8 +427,9 @@ describe("Machines type sections", () => {
     [...scope.querySelectorAll("[data-group] > th, [data-group] > h3")].map((h) => h.textContent);
 
   /** The role chip of a machine's table row, which carries the glyph for what it is. */
-  const roleChip = (container: Element, name: string) =>
-    container.querySelector(`table tr[data-host=${name}] span.bg-chip`)!;
+  /** The role glyph (the kind cluster's first icon) for a named machine's row. */
+  const roleGlyph = (container: Element, name: string) =>
+    container.querySelector(`table tr[data-host=${name}] span[role=img] svg`)!;
 
   it("heads each section with what the machines are and the count, servers first", () => {
     const { container } = show();
@@ -450,11 +449,11 @@ describe("Machines type sections", () => {
     );
   });
 
-  it("gives a machine the section its own role chip stands for, unset role included", () => {
+  it("gives a machine the section its own role glyph stands for, unset role included", () => {
     const { container } = show();
-    const server = iconOf(roleChip(container, "nas"));
-    expect(iconOf(roleChip(container, "builder"))).toBe(server);
-    expect(iconOf(roleChip(container, "desktop"))).not.toBe(server);
+    const server = svgIconOf(roleGlyph(container, "nas"));
+    expect(svgIconOf(roleGlyph(container, "builder"))).toBe(server);
+    expect(svgIconOf(roleGlyph(container, "desktop"))).not.toBe(server);
   });
 
   it("draws no heading for a section with no machines", () => {

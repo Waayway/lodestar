@@ -1,162 +1,190 @@
 /*
- * Lodestar design tokens: the "Control Room".
- * Values are the approved mockup's (docs/plans/2026-12-08-control-room-mockup.html);
- * docs/style-guide.md explains each one.
+ * Lodestar design tokens: "Rail".
+ * Values are the approved prototype's (lodestar-ui-research/designs/2-rail/DIRECTION.md);
+ * docs/style-guide.md explains each one. Variable names are kept from the previous "Control
+ * Room" palette so every existing Tailwind utility (bg-panel, text-muted, border-line, ...)
+ * keeps working; only the hex values and a handful of new tokens Rail needs change.
  *
- * Control Room ships one palette: a near-black console that does not change with the light.
- * The three blocks below therefore carry the same values, and are kept so the theme mechanism
- * (<html data-theme="light|dark"> overriding prefers-color-scheme, lib/theme.ts) stays in
- * place for a light Control Room palette later.
+ * Rail ships one palette: a warm paper light register that does not change with the light,
+ * the mirror image of Control Room's dark-only choice. The three blocks below therefore carry
+ * the same values, and are kept so the theme mechanism (<html data-theme="light|dark">
+ * overriding prefers-color-scheme, lib/theme.ts) stays in place for a dark Rail palette later.
  */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  --bg: #0a0b0d;
-  --panel: #121317;
-  --panel-2: #17181d;
-  --chip: #17181d;
-  --fg: #e6e7ea;
-  --muted: #9a9ca6;
-  --faint: #5c5e68;
-  --line: #24262c;
-  --line-soft: #1b1c21;
+  --bg: #eef0f3;
+  --panel: #ffffff;
+  --panel-2: #f6f7f9;
+  --panel-alt: #f6f7f9;
+  --chip: #f6f7f9;
+  --fg: #15181c;
+  --muted: #51575f;
+  --faint: #64686d;
+  --line: #dfe3e8;
+  --line-soft: #e8eaed;
+  --border-strong: #c7cdd5;
 
-  --accent: #2f81f7;
-  --accent-soft: rgba(47, 129, 247, 0.14);
-  --accent-line: #2f81f7;
-  --mark-bg: #2f81f7;
+  --accent: #a8440f;
+  --accent-soft: #fbece3;
+  --accent-line: #a8440f;
+  --mark-bg: #a8440f;
   --mark-fg: #ffffff;
 
-  --ok: #3fb950;
-  --ok-soft: rgba(63, 185, 80, 0.14);
-  --warn: #d29922;
-  --warn-soft: rgba(210, 153, 34, 0.15);
-  --bad: #f85149;
-  --bad-soft: rgba(248, 81, 73, 0.15);
-  --info: #58a6ff;
-  --info-soft: rgba(88, 166, 255, 0.14);
+  --ok: #1a7a4c;
+  --ok-soft: #e9f5ee;
+  --warn: #8a5a00;
+  --warn-soft: #fbf1dc;
+  --bad: #b31c12;
+  --bad-soft: #fbeae8;
+  --info: #1d5ea3;
+  --info-soft: #e8f1fb;
+  --off: #6b7077;
+  --off-soft: #eef0f3;
 
-  --hetzner: #e8a33d;
+  /* Rail keeps role/location/channel as plain text + neutral icons, never a tinted chip. */
+  --hetzner: #64686d;
+  --nix: #64686d;
+  --stable: #15181c;
+  --stable-line: #c7cdd5;
+  --unstable: #51575f;
+  --unstable-line: #dfe3e8;
 
-  --nix: #58a6ff;
-  --stable: #e6e7ea;
-  --stable-line: #5c5e68;
-  --unstable: #d29922;
-  --unstable-line: rgba(210, 153, 34, 0.6);
-
-  --btn-bg: #2f81f7;
+  --btn-bg: #a8440f;
   --btn-fg: #ffffff;
-  --btn-line: #2f81f7;
+  --btn-line: #a8440f;
 
-  --log-bg: #0a0b0d;
-  --log-fg: #e6e7ea;
-  --log-cmd: #d29922;
+  /* Log pane: the one deliberately dark surface. */
+  --log-bg: #14171b;
+  --log-fg: #cdd3da;
+  --log-cmd: #e3b24f;
+  --log-ink-dim: #767d87;
+  --log-phase: #e3b24f;
+  --log-error: #ff8f80;
+  --log-ok: #7cd198;
+  --log-border: #2a2f36;
 
-  --grid: rgba(230, 231, 234, 0.04);
-  --overlay: rgba(5, 6, 8, 0.6);
+  --grid: transparent;
+  --overlay: rgba(10, 10, 10, 0.35);
 
-  --r: 3px;
-  --r-sm: 2px;
+  --r: 9px;
+  --r-sm: 4px;
 
-  --font: "Manrope", system-ui, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, monospace;
-  --label-ls: 0.14em;
+  --font: "Plex Sans", system-ui, sans-serif;
+  --mono: "Plex Mono", ui-monospace, monospace;
+  --label-ls: 0em;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
+    color-scheme: light;
 
-    --bg: #0a0b0d;
-    --panel: #121317;
-    --panel-2: #17181d;
-    --chip: #17181d;
-    --fg: #e6e7ea;
-    --muted: #9a9ca6;
-    --faint: #5c5e68;
-    --line: #24262c;
-    --line-soft: #1b1c21;
+    --bg: #eef0f3;
+    --panel: #ffffff;
+    --panel-2: #f6f7f9;
+    --panel-alt: #f6f7f9;
+    --chip: #f6f7f9;
+    --fg: #15181c;
+    --muted: #51575f;
+    --faint: #64686d;
+    --line: #dfe3e8;
+    --line-soft: #e8eaed;
+    --border-strong: #c7cdd5;
 
-    --accent: #2f81f7;
-    --accent-soft: rgba(47, 129, 247, 0.14);
-    --accent-line: #2f81f7;
-    --mark-bg: #2f81f7;
+    --accent: #a8440f;
+    --accent-soft: #fbece3;
+    --accent-line: #a8440f;
+    --mark-bg: #a8440f;
     --mark-fg: #ffffff;
 
-    --ok: #3fb950;
-    --ok-soft: rgba(63, 185, 80, 0.14);
-    --warn: #d29922;
-    --warn-soft: rgba(210, 153, 34, 0.15);
-    --bad: #f85149;
-    --bad-soft: rgba(248, 81, 73, 0.15);
-    --info: #58a6ff;
-    --info-soft: rgba(88, 166, 255, 0.14);
+    --ok: #1a7a4c;
+    --ok-soft: #e9f5ee;
+    --warn: #8a5a00;
+    --warn-soft: #fbf1dc;
+    --bad: #b31c12;
+    --bad-soft: #fbeae8;
+    --info: #1d5ea3;
+    --info-soft: #e8f1fb;
+    --off: #6b7077;
+    --off-soft: #eef0f3;
 
-    --hetzner: #e8a33d;
+    --hetzner: #64686d;
+    --nix: #64686d;
+    --stable: #15181c;
+    --stable-line: #c7cdd5;
+    --unstable: #51575f;
+    --unstable-line: #dfe3e8;
 
-    --nix: #58a6ff;
-    --stable: #e6e7ea;
-    --stable-line: #5c5e68;
-    --unstable: #d29922;
-    --unstable-line: rgba(210, 153, 34, 0.6);
-
-    --btn-bg: #2f81f7;
+    --btn-bg: #a8440f;
     --btn-fg: #ffffff;
-    --btn-line: #2f81f7;
+    --btn-line: #a8440f;
 
-    --log-bg: #0a0b0d;
-    --log-fg: #e6e7ea;
-    --log-cmd: #d29922;
+    --log-bg: #14171b;
+    --log-fg: #cdd3da;
+    --log-cmd: #e3b24f;
+    --log-ink-dim: #767d87;
+    --log-phase: #e3b24f;
+    --log-error: #ff8f80;
+    --log-ok: #7cd198;
+    --log-border: #2a2f36;
 
-    --grid: rgba(230, 231, 234, 0.04);
-    --overlay: rgba(5, 6, 8, 0.6);
+    --grid: transparent;
+    --overlay: rgba(10, 10, 10, 0.35);
   }
 }
 
 :root[data-theme="dark"] {
-  color-scheme: dark;
+  color-scheme: light;
 
-  --bg: #0a0b0d;
-  --panel: #121317;
-  --panel-2: #17181d;
-  --chip: #17181d;
-  --fg: #e6e7ea;
-  --muted: #9a9ca6;
-  --faint: #5c5e68;
-  --line: #24262c;
-  --line-soft: #1b1c21;
+  --bg: #eef0f3;
+  --panel: #ffffff;
+  --panel-2: #f6f7f9;
+  --panel-alt: #f6f7f9;
+  --chip: #f6f7f9;
+  --fg: #15181c;
+  --muted: #51575f;
+  --faint: #64686d;
+  --line: #dfe3e8;
+  --line-soft: #e8eaed;
+  --border-strong: #c7cdd5;
 
-  --accent: #2f81f7;
-  --accent-soft: rgba(47, 129, 247, 0.14);
-  --accent-line: #2f81f7;
-  --mark-bg: #2f81f7;
+  --accent: #a8440f;
+  --accent-soft: #fbece3;
+  --accent-line: #a8440f;
+  --mark-bg: #a8440f;
   --mark-fg: #ffffff;
 
-  --ok: #3fb950;
-  --ok-soft: rgba(63, 185, 80, 0.14);
-  --warn: #d29922;
-  --warn-soft: rgba(210, 153, 34, 0.15);
-  --bad: #f85149;
-  --bad-soft: rgba(248, 81, 73, 0.15);
-  --info: #58a6ff;
-  --info-soft: rgba(88, 166, 255, 0.14);
+  --ok: #1a7a4c;
+  --ok-soft: #e9f5ee;
+  --warn: #8a5a00;
+  --warn-soft: #fbf1dc;
+  --bad: #b31c12;
+  --bad-soft: #fbeae8;
+  --info: #1d5ea3;
+  --info-soft: #e8f1fb;
+  --off: #6b7077;
+  --off-soft: #eef0f3;
 
-  --hetzner: #e8a33d;
+  --hetzner: #64686d;
+  --nix: #64686d;
+  --stable: #15181c;
+  --stable-line: #c7cdd5;
+  --unstable: #51575f;
+  --unstable-line: #dfe3e8;
 
-  --nix: #58a6ff;
-  --stable: #e6e7ea;
-  --stable-line: #5c5e68;
-  --unstable: #d29922;
-  --unstable-line: rgba(210, 153, 34, 0.6);
-
-  --btn-bg: #2f81f7;
+  --btn-bg: #a8440f;
   --btn-fg: #ffffff;
-  --btn-line: #2f81f7;
+  --btn-line: #a8440f;
 
-  --log-bg: #0a0b0d;
-  --log-fg: #e6e7ea;
-  --log-cmd: #d29922;
+  --log-bg: #14171b;
+  --log-fg: #cdd3da;
+  --log-cmd: #e3b24f;
+  --log-ink-dim: #767d87;
+  --log-phase: #e3b24f;
+  --log-error: #ff8f80;
+  --log-ok: #7cd198;
+  --log-border: #2a2f36;
 
-  --grid: rgba(230, 231, 234, 0.04);
-  --overlay: rgba(5, 6, 8, 0.6);
+  --grid: transparent;
+  --overlay: rgba(10, 10, 10, 0.35);
 }

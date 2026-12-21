@@ -18,6 +18,7 @@ export {
   LaptopIcon as Workstation,
   HouseIcon as Home,
   CloudIcon as Cloud,
+  AppleIcon as Apple,
   GitBranchIcon as Channel,
   HammerIcon as Builds,
   TerminalIcon as Activation,

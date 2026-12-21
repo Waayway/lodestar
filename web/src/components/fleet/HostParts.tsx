@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useActions } from "@/connection/hooks";
-import { Apply, Log, Queued } from "@/icons";
+import { Apple, Apply, Cloud, Home, Log, Queued, Server, Workstation } from "@/icons";
 import { cn } from "@/lib/cn";
 import {
   activationText,
@@ -22,13 +22,33 @@ import {
   hostTone,
   locationLabel,
   osBrand,
-  osLabel,
-  roleLabel,
   shortRev,
   stripDirty,
 } from "@/lib/format";
 import { ago, durationLabel } from "@/lib/time";
-import { hostStatusStyle, hostStyle, locationStyle, roleStyle, toneStripe } from "@/lib/tones";
+import { hostStatusStyle, hostStyle, toneStripe } from "@/lib/tones";
+
+/**
+ * The machine-kind cluster (`ICONS_ADDENDUM.md`): role, then location, then an apple for
+ * darwin only — linux is the quiet default and gets no third glyph. Always neutral grey
+ * (`text-faint`), never a state colour; one `aria-label` on the cluster, a `title` on each
+ * glyph for mouse hover.
+ */
+export function MachineKindIcons({ host: h, className }: { host: HostView; className?: string }) {
+  const RoleGlyph = h.role === "workstation" ? Workstation : Server;
+  const roleWord = h.role === "workstation" ? "workstation" : "server";
+  const { text: locationWord, away } = locationLabel(h.location);
+  const LocationGlyph = away ? Cloud : Home;
+  const isMac = osBrand(h.os) === "apple";
+  const label = [roleWord, locationWord, isMac ? "macOS" : null].filter((x): x is string => x !== null).join(" · ");
+  return (
+    <span role="img" aria-label={label} className={cn("text-faint inline-flex shrink-0 items-center gap-1", className)}>
+      <RoleGlyph title={roleWord} className="size-3.5" />
+      <LocationGlyph title={locationWord} className="size-3.5" />
+      {isMac && <Apple title="macOS" className="size-3.5" />}
+    </span>
+  );
+}
 
 /** The state stripe class for a machine (none when idle) and its `hostTone`. */
 export function hostStripe(h: HostView): { tone: ReturnType<typeof hostTone>; className: string | undefined } {
@@ -41,53 +61,15 @@ export function Sub({ className, children }: { className?: string; children: Com
   return <div className={cn("text-muted mt-[3px] text-xs", className)}>{children}</div>;
 }
 
-/**
- * What the machine is, on a small chip: the role's glyph (a server unless the host says
- * workstation) in the machine's OS colour, so one mark carries both. The OS is in its label,
- * since the colour alone does not say it.
- */
-function RoleChip({ host: h }: { host: HostView }) {
-  const Glyph = roleStyle[h.role ?? "server"];
-  const role = roleLabel(h.role);
-  const label = role === null ? osLabel(h.os) : `${osLabel(h.os)} ${role}`;
-  return (
-    <span
-      title={label}
-      className="bg-chip grid size-[22px] shrink-0 place-items-center rounded-md"
-    >
-      <Glyph
-        role="img"
-        aria-label={label}
-        className={cn("size-3.5", osBrand(h.os) === "nixos" ? "text-nix" : "text-muted")}
-      />
-    </span>
-  );
-}
-
-/** Where the machine stands: the house at home, the cloud at a named site. */
-export function LocationTag({ location }: { location: string | null }) {
-  const { text } = locationLabel(location);
-  const { icon: Glyph, className } = locationStyle(location);
-  return (
-    <span className={cn("inline-flex items-center gap-[3px] text-[10px]", className)}>
-      <Glyph aria-hidden="true" className="size-2.5 shrink-0" />
-      {text}
-    </span>
-  );
-}
-
-/** Role chip, the name (never broken) and its channel, and under them the location tag. */
+/** The machine-kind cluster, the name (never broken) and its channel. */
 export function MachineIdentity({ host: h, channelRole }: { host: HostView; channelRole: ChannelRole }) {
   return (
     <div className="flex items-center gap-2">
-      <RoleChip host={h} />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <MachineKindIcons host={h} />
           <span className="font-bold whitespace-nowrap">{h.name}</span>
           <ChannelPill name={h.channel} role={channelRole} className="px-1.5 py-px text-[10px]" />
-        </div>
-        <div className="mt-px">
-          <LocationTag location={h.location} />
         </div>
       </div>
     </div>

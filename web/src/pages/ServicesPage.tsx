@@ -1,11 +1,10 @@
 import type { ServiceView } from "@/bindings/ServiceView";
-import { StatTile } from "@/components/fleet/StatTile";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { PageShell } from "@/components/layout/PageShell";
 import { Section } from "@/components/layout/Section";
 import { ServiceCard } from "@/components/services/ServiceCard";
 import { useServices } from "@/connection/hooks";
-import { Building, Down, Idle, Services, Up } from "@/icons";
+import { Services } from "@/icons";
 import { count, groupServices, serviceCounts } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/time";
@@ -27,7 +26,7 @@ export function ServicesPage() {
           </EmptyState>
         ) : (
           <>
-            <Stats services={services} />
+            <Summary services={services} />
             <div className="grid grid-flow-row-dense grid-cols-1 gap-x-3 gap-y-[22px] min-[640px]:grid-cols-2 min-[900px]:grid-cols-3 min-[1200px]:grid-cols-4">
               {groupServices(services).map(([group, list]) => {
                 const columns = groupColumns(list.length);
@@ -62,16 +61,18 @@ export function ServicesPage() {
   );
 }
 
-function Stats({ services }: { services: ServiceView[] }) {
+/**
+ * One quiet sentence, not a stat-tile row (Rail: "12 services · 5 groups · 10 up · 1 down ·
+ * 1 unchecked" — a plain sub-title, the same move the fleet page's summary makes).
+ */
+function Summary({ services }: { services: ServiceView[] }) {
   const c = serviceCounts(services);
-  return (
-    <section aria-label="Services summary" className="grid grid-cols-2 gap-3 min-[900px]:grid-cols-4">
-      <StatTile icon={Up} tone="ok" value={c.up} label="up" />
-      <StatTile icon={Down} tone="bad" value={c.down} label="down" />
-      <StatTile icon={Building} tone="info" value={c.pending} label="checking" spin={c.pending > 0} />
-      {c.unchecked > 0 && <StatTile icon={Idle} tone="neutral" value={c.unchecked} label="not checked" />}
-    </section>
-  );
+  const groups = new Set(services.map((s) => s.group)).size;
+  const bits = [count(services.length, "service"), count(groups, "group"), `${c.up} up`];
+  if (c.down > 0) bits.push(`${c.down} down`);
+  if (c.pending > 0) bits.push(`${c.pending} checking`);
+  if (c.unchecked > 0) bits.push(`${c.unchecked} unchecked`);
+  return <p className="text-muted m-0 text-[12.5px]">{bits.join(" · ")}</p>;
 }
 
 // Literal class names per breakpoint (Tailwind only generates classes it finds verbatim).

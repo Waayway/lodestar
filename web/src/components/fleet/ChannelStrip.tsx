@@ -1,9 +1,13 @@
+import { useState } from "preact/hooks";
 import type { ChannelView } from "@/bindings/ChannelView";
 import type { PromoteChannels } from "@/bindings/PromoteChannels";
+import { ActGate } from "@/components/fleet/ActGate";
 import { ChannelPill } from "@/components/fleet/ChannelPill";
 import { CommitHash } from "@/components/fleet/CommitHash";
 import { PromoteDialog } from "@/components/fleet/PromoteDialog";
-import { useBuildProgress } from "@/connection/hooks";
+import { Button } from "@/components/ui/button";
+import { useActions, useBuildProgress } from "@/connection/hooks";
+import { Apply } from "@/icons";
 import { channelRole } from "@/lib/format";
 import { durationLabel } from "@/lib/time";
 
@@ -40,7 +44,7 @@ export function ChannelStrip({
     >
       {paired && (
         <>
-          <Head channel={from} pair={pair} now={now} />
+          <Head channel={from} pair={pair} now={now} repo={repo} />
           <Arrow />
           {candidate !== null ? (
             <PromoteDialog candidate={candidate} pair={pair} channels={channels} repo={repo} />
@@ -48,21 +52,32 @@ export function ChannelStrip({
             <span className="text-faint text-[11.5px]">nothing to promote</span>
           )}
           <Arrow />
-          <Head channel={to} pair={pair} now={now} />
+          <Head channel={to} pair={pair} now={now} repo={repo} />
         </>
       )}
       {rest.map((c, i) => (
         <span key={`${c.repo ?? ""}:${c.name}`} className="inline-flex items-center gap-2.5">
           {(paired || i > 0) && <Separator />}
-          <Head channel={c} pair={pair} now={now} />
+          <Head channel={c} pair={pair} now={now} repo={repo} />
         </span>
       ))}
     </div>
   );
 }
 
-/** A channel's pill, the commit at its head, and the build dot while the builder works. */
-function Head({ channel: c, pair, now }: { channel: ChannelView; pair: PromoteChannels | null; now: number }) {
+/** A channel's pill, the commit at its head, the build dot while the builder works, and a
+ * quiet "Apply newest" action (`applyChannel`) — ghost, never the row's only loud thing. */
+function Head({
+  channel: c,
+  pair,
+  now,
+  repo,
+}: {
+  channel: ChannelView;
+  pair: PromoteChannels | null;
+  now: number;
+  repo?: string;
+}) {
   const building = c.build?.state === "building";
   const progress = useBuildProgress(building ? c.build!.commit : null);
   return (
@@ -89,7 +104,41 @@ function Head({ channel: c, pair, now }: { channel: ChannelView; pair: PromoteCh
           )}
         </span>
       )}
+      {c.head !== null && <ChannelApplyButton channel={c.name} repo={repo} />}
     </span>
+  );
+}
+
+/** Applies a channel's newest commit to every host that runs it and is behind (`applyChannel`):
+ * a quiet ghost button, same idle/loading/disabled choreography as a per-host apply. */
+function ChannelApplyButton({ channel, repo }: { channel: string; repo?: string }) {
+  const { applyChannel } = useActions();
+  const [sending, setSending] = useState(false);
+  async function apply() {
+    setSending(true);
+    try {
+      await applyChannel(channel, repo);
+    } finally {
+      setSending(false);
+    }
+  }
+  return (
+    <ActGate>
+      {(gate) => (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="border-line size-6 border"
+          disabled={sending || gate.disabled}
+          title={gate.title ?? `Apply ${channel} newest to every host behind it`}
+          aria-busy={sending}
+          onClick={gate.disabled ? undefined : apply}
+        >
+          <Apply aria-hidden="true" className={sending ? "size-3.5 animate-spin" : "size-3.5"} />
+          <span className="sr-only">Apply {channel} newest</span>
+        </Button>
+      )}
+    </ActGate>
   );
 }
 

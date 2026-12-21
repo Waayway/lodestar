@@ -1,13 +1,12 @@
 import { Logo } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/brand/ThemeToggle";
-import { StatTile } from "@/components/fleet/StatTile";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { NavTabs } from "@/components/layout/NavTabs";
 import { Section } from "@/components/layout/Section";
 import { PublicServiceCard } from "@/components/services/PublicServiceCard";
 import { Button } from "@/components/ui/button";
 import { useActions, usePublicServices } from "@/connection/hooks";
-import { Down, Idle, LogIn, Services, Up } from "@/icons";
+import { LogIn, Services } from "@/icons";
 import { cn } from "@/lib/cn";
 import { count, groupServices, publicServiceCounts } from "@/lib/format";
 import { useNow } from "@/lib/time";
@@ -45,7 +44,7 @@ export function PublicServicesPage() {
             <EmptyState title="No services declared" />
           ) : (
             <>
-              <Stats services={services} />
+              <Summary services={services} />
               <div className="grid grid-flow-row-dense grid-cols-1 gap-x-3 gap-y-[22px] min-[640px]:grid-cols-2 min-[900px]:grid-cols-3 min-[1200px]:grid-cols-4">
                 {groupServices(services).map(([group, list]) => {
                   const columns = groupColumns(list.length);
@@ -81,13 +80,10 @@ export function PublicServicesPage() {
   );
 }
 
-function Stats({ services }: { services: Parameters<typeof publicServiceCounts>[0] }) {
+function Summary({ services }: { services: Parameters<typeof publicServiceCounts>[0] }) {
   const c = publicServiceCounts(services);
-  return (
-    <section aria-label="Services summary" className="grid grid-cols-3 gap-3">
-      <StatTile icon={Up} tone="ok" value={c.up} label="up" />
-      <StatTile icon={Down} tone="bad" value={c.down} label="down" />
-      <StatTile icon={Idle} tone="neutral" value={c.unknown} label="unknown" />
-    </section>
-  );
+  const bits = [count(services.length, "service"), `${c.up} up`];
+  if (c.down > 0) bits.push(`${c.down} down`);
+  if (c.unknown > 0) bits.push(`${c.unknown} unknown`);
+  return <p className="text-muted m-0 text-[12.5px]">{bits.join(" · ")}</p>;
 }

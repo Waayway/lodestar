@@ -39,11 +39,14 @@ function show() {
 }
 
 /** The channel heads in the strip by `data-channel`, and "promote" for the Promote button
- * between the pair, in the order they are mounted in the DOM. */
+ * between the pair, in the order they are mounted in the DOM. Each head also carries its own
+ * quiet "Apply newest" button now, so only buttons named "Promote ..." count as "promote". */
 function cardOrder(container: Element): string[] {
   const heading = [...container.querySelectorAll("h2")].find((h) => h.textContent === "Channels")!;
   const section = heading.closest("section")!;
-  return [...section.querySelectorAll("[data-channel], button")].map((el) => el.getAttribute("data-channel") ?? "promote");
+  return [...section.querySelectorAll("[data-channel], button")]
+    .filter((el) => el.hasAttribute("data-channel") || el.textContent?.startsWith("Promote"))
+    .map((el) => el.getAttribute("data-channel") ?? "promote");
 }
 
 describe("the single-repo dashboard", () => {

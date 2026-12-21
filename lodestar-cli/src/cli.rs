@@ -91,4 +91,18 @@ pub enum BuildAction {
         /// The full 40-character commit.
         commit: String,
     },
+    /// Print a commit's build log (default: the channel's build, or the build running now).
+    Logs {
+        /// The full 40-character commit (omit to use --channel, or the running build).
+        commit: Option<String>,
+        /// The channel whose build to show instead of a commit.
+        #[arg(long, conflicts_with = "commit")]
+        channel: Option<String>,
+        /// Which repo's channel; needed only when several repos have a channel of this name.
+        #[arg(long, requires = "channel")]
+        repo: Option<String>,
+        /// Keep printing new log lines until the build ends; exit 0 for ok, 1 for failed.
+        #[arg(short, long)]
+        follow: bool,
+    },
 }

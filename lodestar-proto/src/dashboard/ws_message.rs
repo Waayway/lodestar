@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{ChannelView, HostView, ServiceView, Snapshot};
+use super::{BuildLogChunk, BuildProgressView, ChannelView, HostView, ServiceView, Snapshot};
 use crate::LogChunk;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
@@ -13,6 +13,8 @@ pub enum WsMessage {
     ChannelsUpdated(Vec<ChannelView>),
     ApplyLog(LogChunk),
     ServicesUpdated(Vec<ServiceView>),
+    BuildLog(BuildLogChunk),
+    BuildProgress(BuildProgressView),
 }
 
 #[cfg(test)]

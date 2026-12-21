@@ -1,16 +1,21 @@
+import { useState } from "preact/hooks";
 import type { BuildView } from "@/bindings/BuildView";
 import type { BuildsView } from "@/bindings/BuildsView";
 import type { HostBuildView } from "@/bindings/HostBuildView";
 import { ActGate } from "@/components/fleet/ActGate";
 import { CommitHash } from "@/components/fleet/CommitHash";
+import { BuildLogPanel } from "@/components/builds/BuildLogPanel";
+import { HostStateChips } from "@/components/builds/HostStateChips";
+import { PhaseStepper } from "@/components/builds/PhaseStepper";
+import { StuckWarning } from "@/components/builds/StuckWarning";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { ErrorState } from "@/components/layout/ErrorState";
 import { PageShell } from "@/components/layout/PageShell";
 import { Section } from "@/components/layout/Section";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { useActions, useRecentBuilds } from "@/connection/hooks";
-import { Builds, Disconnected } from "@/icons";
+import { useActions, useBuildProgress, useRecentBuilds } from "@/connection/hooks";
+import { Builds, Disconnected, Log } from "@/icons";
 import { count } from "@/lib/format";
 import { ago, useNow } from "@/lib/time";
 import { buildStyle, toneText } from "@/lib/tones";
@@ -132,6 +137,7 @@ function BuildCard({ build: b, now, showRepo }: { build: BuildView; now: number;
           </ActGate>
         )}
       </div>
+      {kind === "building" && <BuildProgress commit={b.commit} now={now} />}
       {b.hosts.length > 0 && (
         <ul className="border-line m-0 flex list-none flex-col border-t p-0">
           {b.hosts.map((h) => (
@@ -140,6 +146,35 @@ function BuildCard({ build: b, now, showRepo }: { build: BuildView; now: number;
         </ul>
       )}
     </Card>
+  );
+}
+
+/**
+ * Where a building commit is right now: the phase stepper, every host's place in that phase, a
+ * warning once output has gone quiet too long, and the live log behind a disclosure (so a card
+ * nobody expands never opens a log subscription). Renders nothing while the in-memory tracker
+ * has no entry for this commit (the server restarted, or this is an old recorded result).
+ */
+function BuildProgress({ commit, now }: { commit: string; now: number }) {
+  const progress = useBuildProgress(commit);
+  const [showLog, setShowLog] = useState(false);
+  if (progress === null) return null;
+  return (
+    <div data-build-progress className="border-line flex flex-col gap-2 border-t pt-2.5">
+      <PhaseStepper progress={progress} now={now} />
+      <HostStateChips hosts={progress.hosts} />
+      <StuckWarning lastOutputAt={progress.last_output_at} now={now} />
+      {progress.activity !== null && (
+        <p className="text-muted m-0 min-w-0 truncate font-mono text-[11.5px]" title={progress.activity}>
+          {progress.activity}
+        </p>
+      )}
+      <Button variant="ghost" size="sm" className="self-start" onClick={() => setShowLog((v) => !v)}>
+        <Log aria-hidden="true" />
+        {showLog ? "Hide live log" : "Show live log"}
+      </Button>
+      {showLog && <BuildLogPanel commit={commit} />}
+    </div>
   );
 }
 

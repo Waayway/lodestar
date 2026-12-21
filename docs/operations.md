@@ -648,6 +648,49 @@ build sits on any commit with a failed host. The tab carries a red count of chan
 whose head failed. It asks the server every 10 s while open, and at once when a channel's
 build state changes.
 
+### Live build logs
+
+Every build attempt (prebuild, apply, retry, the index-advancing realise) streams its
+output — the builder's own `-L` log, each phase marker, a line per host transition — into
+an append-only file at `/var/lib/lodestar-server/builds/logs/<commit>.log`: one file per
+commit, growing across every attempt, each separated by a `── build run:
+channel=<channel> attempt=<n>` header. Lines are the sanitised raw output (ANSI and other
+control bytes stripped; a `\r`-driven progress redraw, which Nix's copy and build phases
+use and which never arrives with a `\n`, ends a line the same way a `\n` would, so a long
+copy still streams instead of sitting in one growing, unflushed line); Lodestar's own
+markers (phase and run headers) are the ones starting with `── `.
+
+Capped at 16 MiB per commit: past that, new lines go into a bounded in-memory tail
+instead of the file, and the file ends with a `… N bytes omitted …` line and that tail
+once the build closes, so no single commit's log grows without bound. A log file is
+removed along with its result once the 30-day retention sweep drops it (above); there is
+no separate cap on how many commits' logs exist at once, so `builds/logs/` holds one
+file per distinct commit built in the last 30 days.
+
+Reachable at `GET /api/builds/{commit}/log?offset=<n>` (and pushed live over the
+dashboard's WebSocket as `BuildLog`/`BuildProgress` messages while a build runs): gated
+like the rest of the Builds tab (`Need::Read`), so any logged-in reader or admin may read
+it; an anonymous visitor or a peer the Tailscale ACL does not recognise is refused before
+the route runs (401/403), a malformed commit is 400, and a well-formed commit never built
+here is 404. The dashboard shows a live phase stepper (evaluate → copy → build → verify →
+publish → index, the current phase's elapsed time beside it), every host's place in that
+phase, and the log itself behind "Show live log": follows the tail (stopping, with a
+"Jump to latest" button, once the reader scrolls up), an independent pause/resume, a
+substring filter and an errors-only toggle (never hiding a phase marker), line numbers
+and copy/download. `lodestar build logs [<commit>] [--channel <name>] [--repo <name>]
+[--follow]` prints the same log from the CLI (`--follow` keeps printing until the build
+ends, then exits 0 for ok or 1 for failed).
+
+**Stuck, not merely quiet**: a build still "building" whose newest output line
+(`BuildProgressView.last_output_at`) is two minutes old or more may be wedged (the
+builder hung, a derivation looping) rather than in a long but ordinary quiet phase (a big
+`nix copy`); the dashboard then shows "No output for Xm — the build may be stuck." There
+is no separate timeout for this: a genuinely stuck build only ends at the build's own
+budget (`builds.timeout_secs`, two hours by default), or by restarting the server — the
+live phase/host tracker is in memory only, so a restart drops it and the next
+prebuild or apply starts that commit's build over (the commit's lock is released by the
+kernel when the old process dies, same as any other crash).
+
 ### What the server evaluates
 
 A writer of a channel branch controls the flake the server evaluates (prebuild, gate,
@@ -716,11 +759,11 @@ To contain these, deployment changes are needed (not done by the module, not tes
    command still has to reach the builder, so it needs an allow for the builder's
    address only.
 
-Build logs: the Builds tab, `journalctl -u lodestar-server` (prebuild and re-send
-failures, `apply refused` lines) and the `log_tail` in the result file. A failure keeps
-the errors that are not about a failed dependency (up to 80 lines: Nix prints the real
-error once and then one "Cannot build … dependency failed" per dependent) followed by the
-last 40 lines.
+Build logs: the Builds tab and CLI (the live per-commit log, "Live build logs" above),
+`journalctl -u lodestar-server` (prebuild and re-send failures, `apply refused` lines)
+and the `log_tail` in the result file. A failure keeps the errors that are not about a
+failed dependency (up to 80 lines: Nix prints the real error once and then one "Cannot
+build … dependency failed" per dependent) followed by the last 40 lines.
 
 ## Where things are
 

@@ -1678,6 +1678,104 @@ async fn a_failed_channel_build_is_visible_and_retry_rebuilds_it() {
     assert_eq!(builder.calls()[1].1, names(&["H1", "H2"]));
 }
 
+/// `GET /api/builds/{commit}/log` is gated like every other read route: a malformed commit is
+/// a 400 before anything is read from disk, a viewer the access check lets in reads a real
+/// build's log, and someone the Tailscale ACL does not recognise at all (this server's only
+/// notion of "anonymous": the tailnet entrance never has a login session) is refused before the
+/// route runs at all. `reader`-vs-`admin` (both of which this same route must allow) is the
+/// router entrance's distinction, covered by `reader_sees_builds_but_cannot_retry_them` and its
+/// sibling in `tests/proxy.rs`, which also checks this exact route.
+#[tokio::test]
+async fn build_log_endpoint_requires_a_valid_commit_and_a_recognised_viewer() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin::new(dir.path());
+    let head = origin.commit("main one", "main");
+    let agent = fake_agent(Shared::default()).await;
+    let builder = Arc::new(FakeBuilder::default());
+    let environment = gated_env(
+        dir,
+        &origin,
+        agent,
+        vec![host("H1", "main")],
+        builder.clone(),
+        true,
+    )
+    .await;
+    let http = dashboard_client();
+
+    // A malformed commit is a 400.
+    let response = http
+        .get(format!("{}/api/builds/nope/log", environment.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // No build has run yet: a well-formed but unbuilt commit is a 404.
+    let response = http
+        .get(format!("{}/api/builds/{head}/log", environment.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    // Build `head`: the gate writes at least the run-header marker to its log file regardless
+    // of what the builder itself does.
+    let response = http
+        .post(format!("{}/api/hosts/H1/apply", environment.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    for _ in 0..100 {
+        if !builder.calls().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(builder.calls(), vec![(head.clone(), names(&["H1"]))]);
+
+    // An admin (the tailnet entrance's only role, and the one `env`/`gated_env` set up above)
+    // reads the real log: 200, with the run header in it.
+    let response = http
+        .get(format!("{}/api/builds/{head}/log", environment.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let chunk: lodestar_proto::BuildLogChunk = response.json().await.unwrap();
+    assert_eq!(chunk.commit, head);
+    assert!(
+        chunk.data.contains("build run: channel=main"),
+        "{}",
+        chunk.data
+    );
+    assert!(chunk.eof);
+
+    // A peer the Tailscale ACL does not recognise at all is refused before the route runs,
+    // whether or not the commit or the log file are valid.
+    let denied_dir = tempfile::tempdir().unwrap();
+    let denied_origin = Origin::new(denied_dir.path());
+    denied_origin.commit("one", "main");
+    let denied = env_with_access(
+        denied_dir,
+        denied_origin.bare.to_str().unwrap(),
+        agent,
+        vec![host("H1", "main")],
+        AccessConfig::Tailscale {
+            allowed_users: vec!["nobody@example.com".into()],
+            allowed_tags: vec!["tag:nobody".into()],
+        },
+    )
+    .await;
+    let response = http
+        .get(format!("{}/api/builds/{head}/log", denied.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
 fn sorted_keys(value: &Value) -> Vec<&str> {
     let mut keys: Vec<&str> = value
         .as_object()

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { finishFetch, fromText, mergeChunk, requestFetch, watchLog } from "@/lib/applyLog";
+import {
+  containsAnsiOrControl,
+  filterLines,
+  fromText as buildLogFromText,
+  isMarkerLine,
+  isTruncationLine,
+  mergeBuildLogChunk,
+} from "@/lib/buildLog";
 import type { ApplyRecord } from "@/bindings/ApplyRecord";
+import type { BuildLogChunk } from "@/bindings/BuildLogChunk";
 import type { HostView } from "@/bindings/HostView";
 import type { WsMessage } from "@/bindings/WsMessage";
 
@@ -119,6 +128,75 @@ describe("watchLog", () => {
     expect(watchLog(open(false), hostMsg("desktop", rec("a1", "ok")))).toEqual({ refetch: false, running: false });
     expect(watchLog(open(true), hostMsg("laptop-1", rec("a1", "ok")))).toEqual({ refetch: false, running: true });
     expect(watchLog(open(true), { type: "channels_updated", data: [] })).toEqual({ refetch: false, running: true });
+  });
+});
+
+describe("mergeBuildLogChunk", () => {
+  const enc = new TextEncoder();
+  const buildChunk = (offset: number, data: string, eof = false): BuildLogChunk => ({
+    commit: "c".repeat(40),
+    offset,
+    data,
+    next: offset + enc.encode(data).length,
+    eof,
+  });
+
+  it("starts a log from offset 0", () => {
+    const text = "── build run: channel=stable attempt=1\n";
+    expect(mergeBuildLogChunk(undefined, buildChunk(0, text))).toEqual({
+      kind: "appended",
+      log: { text, bytes: enc.encode(text).length },
+    });
+  });
+  it("appends at the held byte length", () => {
+    const held = buildLogFromText("── evaluate cache\n");
+    const m = mergeBuildLogChunk(held, buildChunk(held.bytes, "building host a\n", true));
+    expect(m).toEqual({
+      kind: "appended",
+      log: { text: "── evaluate cache\nbuilding host a\n", bytes: held.bytes + 16 },
+    });
+  });
+  it("ignores a chunk already held (a WebSocket replaying what the REST catch-up already had)", () => {
+    expect(mergeBuildLogChunk(buildLogFromText("hello\n"), buildChunk(0, "hello\n"))).toEqual({
+      kind: "duplicate",
+    });
+  });
+  it("reports a gap for an out-of-order chunk that starts past the held end", () => {
+    expect(mergeBuildLogChunk(buildLogFromText("hello\n"), buildChunk(20, "later\n"))).toEqual({ kind: "gap" });
+  });
+});
+
+describe("build log line helpers", () => {
+  it("tells a phase/run marker from ordinary output", () => {
+    expect(isMarkerLine("── build run: channel=stable attempt=1")).toBe(true);
+    expect(isMarkerLine("── evaluate cache")).toBe(true);
+    expect(isMarkerLine("building '/nix/store/x.drv'")).toBe(false);
+  });
+  it("recognises the size cap's omitted-bytes marker", () => {
+    expect(isTruncationLine("… 4096 bytes omitted …")).toBe(true);
+    expect(isTruncationLine("building '/nix/store/x.drv'")).toBe(false);
+  });
+  it("never holds ANSI escapes or stray control bytes (the server strips them)", () => {
+    expect(containsAnsiOrControl("plain build output\n")).toBe(false);
+    expect(containsAnsiOrControl("\x1b[32mgreen\x1b[0m")).toBe(true);
+    expect(containsAnsiOrControl("bel\x07l")).toBe(true);
+  });
+  it("filters by substring and errors-only, but always keeps marker lines", () => {
+    const text = ["── build 2 hosts", "building a", "error: a failed", "copying b"].join("\n");
+    expect(filterLines(text, { substring: "", errorsOnly: false })).toEqual([
+      "── build 2 hosts",
+      "building a",
+      "error: a failed",
+      "copying b",
+    ]);
+    expect(filterLines(text, { substring: "", errorsOnly: true })).toEqual([
+      "── build 2 hosts",
+      "error: a failed",
+    ]);
+    expect(filterLines(text, { substring: "copying", errorsOnly: false })).toEqual([
+      "── build 2 hosts",
+      "copying b",
+    ]);
   });
 });
 

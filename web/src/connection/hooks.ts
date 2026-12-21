@@ -1,9 +1,11 @@
 // How components read the dashboard's data and act on it. The only way in: no component
 // calls `fetch` or opens a socket itself.
-import { useContext, useEffect, useMemo, useState } from "preact/hooks";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActivationEvent } from "@/bindings/ActivationEvent";
 import type { ApplyRecord } from "@/bindings/ApplyRecord";
 import type { AuditEvent } from "@/bindings/AuditEvent";
+import type { BuildLogChunk } from "@/bindings/BuildLogChunk";
+import type { BuildProgressView } from "@/bindings/BuildProgressView";
 import type { BuildsView } from "@/bindings/BuildsView";
 import type { Me } from "@/bindings/Me";
 import type { PublicService } from "@/bindings/PublicService";
@@ -13,13 +15,22 @@ import type { UpdatesView } from "@/bindings/UpdatesView";
 import {
   type Actions,
   ActionsContext,
+  type BuildStream,
+  BuildStreamContext,
   type ConnectionState,
   StateContext,
 } from "@/connection/ConnectionProvider";
 import * as client from "@/connection/client";
 import type { FeedStatus } from "@/connection/feed";
 import type { HeldLog } from "@/lib/applyLog";
+import { type HeldBuildLog, mergeBuildLogChunk } from "@/lib/buildLog";
 import { actPermission, type ViewMode } from "@/lib/viewer";
+
+function useBuildStream(): BuildStream {
+  const s = useContext(BuildStreamContext);
+  if (s === null) throw new Error("useBuildLog/useBuildProgress outside <ConnectionProvider>");
+  return s;
+}
 
 function useConnection(): ConnectionState {
   const s = useContext(StateContext);
@@ -159,4 +170,84 @@ export function useRecentBuilds(): { view: BuildsView | null; error: string | nu
     };
   }, [buildsKey]);
   return { view, error };
+}
+
+/**
+ * `commit`'s build log: fetched from offset 0 (then from the last offset held, on a reconnect
+ * or a gap) and kept current by the WebSocket; `null` while `commit` is `null`. Several cards
+ * can each watch their own commit at once.
+ */
+export function useBuildLog(commit: string | null): { log: HeldBuildLog | null; error: string | null } {
+  const { onBuildLog } = useBuildStream();
+  const [log, setLog] = useState<HeldBuildLog | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const logRef = useRef<HeldBuildLog | null>(null);
+  useEffect(() => {
+    if (commit === null) return;
+    logRef.current = null;
+    setLog(null);
+    setError(null);
+    let stopped = false;
+    const apply = (chunk: BuildLogChunk) => {
+      const m = mergeBuildLogChunk(logRef.current ?? undefined, chunk);
+      if (m.kind !== "appended") return m.kind;
+      logRef.current = m.log;
+      if (!stopped) setLog(m.log);
+      return m.kind;
+    };
+    const fetchFrom = async (offset: number) => {
+      for (;;) {
+        let chunk;
+        try {
+          chunk = await client.getBuildLogChunk(commit, offset);
+        } catch (e) {
+          if (!stopped) setError((e as Error).message);
+          return;
+        }
+        if (stopped) return;
+        apply(chunk);
+        if (chunk.eof) return;
+        offset = chunk.next;
+      }
+    };
+    void fetchFrom(0);
+    const unsubscribe = onBuildLog(commit, (chunk) => {
+      if (apply(chunk) === "gap") void fetchFrom(logRef.current?.bytes ?? 0);
+    });
+    return () => {
+      stopped = true;
+      unsubscribe();
+    };
+  }, [commit, onBuildLog]);
+  return { log, error };
+}
+
+/** `commit`'s live phase/host progress, from the WebSocket (seeded from `/api/builds/recent`
+ * so it has a value before the first push); `null` while `commit` is `null` or finished. */
+export function useBuildProgress(commit: string | null): BuildProgressView | null {
+  const { onBuildProgress } = useBuildStream();
+  const [view, setView] = useState<BuildProgressView | null>(null);
+  useEffect(() => {
+    if (commit === null) {
+      setView(null);
+      return;
+    }
+    setView(null);
+    let stopped = false;
+    client.getRecentBuilds().then(
+      (builds) => {
+        if (stopped) return;
+        setView(builds.builds.find((build) => build.commit === commit)?.progress ?? null);
+      },
+      () => {},
+    );
+    const unsubscribe = onBuildProgress(commit, (next) => {
+      if (!stopped) setView(next);
+    });
+    return () => {
+      stopped = true;
+      unsubscribe();
+    };
+  }, [commit, onBuildProgress]);
+  return view;
 }

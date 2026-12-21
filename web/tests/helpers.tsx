@@ -2,12 +2,21 @@
 import type { ComponentChildren } from "preact";
 import { vi } from "vitest";
 import type { ApplyRecord } from "@/bindings/ApplyRecord";
+import type { BuildLogChunk } from "@/bindings/BuildLogChunk";
+import type { BuildProgressView } from "@/bindings/BuildProgressView";
 import type { HostView } from "@/bindings/HostView";
 import type { Me } from "@/bindings/Me";
 import type { PublicService } from "@/bindings/PublicService";
 import type { ServiceView } from "@/bindings/ServiceView";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { type Actions, ActionsContext, type ConnectionState, StateContext } from "@/connection/ConnectionProvider";
+import {
+  type Actions,
+  ActionsContext,
+  type BuildStream,
+  BuildStreamContext,
+  type ConnectionState,
+  StateContext,
+} from "@/connection/ConnectionProvider";
 
 export const REV = "0123456789abcdef0123456789abcdef01234567";
 export const NOW = 10_000;
@@ -109,11 +118,47 @@ export function connectionState(over: Partial<ConnectionState> = {}): Connection
   };
 }
 
-export function withActions(actions: Actions, children: ComponentChildren, state: Partial<ConnectionState> = {}) {
+/**
+ * A `BuildStream` a test can drive directly: `pushLog`/`pushProgress` call every listener
+ * `useBuildLog`/`useBuildProgress` registered for that commit, the same way the WebSocket
+ * would. Unsubscribing drops a listener, same as the real one.
+ */
+export function fakeBuildStream(): BuildStream & {
+  pushLog: (chunk: BuildLogChunk) => void;
+  pushProgress: (view: BuildProgressView) => void;
+} {
+  const logListeners = new Map<string, Set<(chunk: BuildLogChunk) => void>>();
+  const progressListeners = new Map<string, Set<(view: BuildProgressView) => void>>();
+  const subscribe = <T,>(listeners: Map<string, Set<(value: T) => void>>, commit: string, onValue: (value: T) => void) => {
+    const set = listeners.get(commit) ?? new Set();
+    set.add(onValue);
+    listeners.set(commit, set);
+    return () => set.delete(onValue);
+  };
+  return {
+    onBuildLog: (commit, onChunk) => subscribe(logListeners, commit, onChunk),
+    onBuildProgress: (commit, onView) => subscribe(progressListeners, commit, onView),
+    pushLog(chunk) {
+      for (const listener of logListeners.get(chunk.commit) ?? []) listener(chunk);
+    },
+    pushProgress(view) {
+      for (const listener of progressListeners.get(view.commit) ?? []) listener(view);
+    },
+  };
+}
+
+export function withActions(
+  actions: Actions,
+  children: ComponentChildren,
+  state: Partial<ConnectionState> = {},
+  buildStream: BuildStream = fakeBuildStream(),
+) {
   return (
     <StateContext.Provider value={connectionState(state)}>
       <ActionsContext.Provider value={actions}>
-        <TooltipProvider>{children}</TooltipProvider>
+        <BuildStreamContext.Provider value={buildStream}>
+          <TooltipProvider>{children}</TooltipProvider>
+        </BuildStreamContext.Provider>
       </ActionsContext.Provider>
     </StateContext.Provider>
   );

@@ -1,7 +1,10 @@
 //! Building every Linux host's system on the builder and publishing it to the cache.
 
 mod build_backoff;
+mod build_log;
+mod build_log_sink;
 mod build_metric;
+mod build_progress;
 mod builder;
 mod building_guard;
 mod channel_build;
@@ -12,7 +15,10 @@ mod prebuild;
 mod result_file;
 
 pub use build_backoff::BuildBackoff;
+pub use build_log::{BuildLogWriter, log_path, read_chunk, run_header};
+pub use build_log_sink::BuildLogSink;
 pub use build_metric::BuildMetric;
+pub use build_progress::{BuildPhase, BuildProgress, HostPhase};
 pub use builder::{Builder, HostBuild, RemoteBuilder};
 pub use channel_build::{build_metrics, channel_build};
 pub use channel_gate::{build_channel, build_channel_for, known_failures, skips_gate};

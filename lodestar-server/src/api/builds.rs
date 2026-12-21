@@ -1,16 +1,18 @@
-//! `GET /api/builds`, `GET /api/builds/recent` and `POST /api/builds/{commit}/retry`.
+//! `GET /api/builds`, `GET /api/builds/recent`, `GET /api/builds/{commit}/log` and
+//! `POST /api/builds/{commit}/retry`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
-use lodestar_proto::{BuildView, BuildsView, ChannelView, HostBuildView};
+use lodestar_proto::{BuildLogChunk, BuildView, BuildsView, ChannelView, HostBuildView};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::error::{ApiError, internal};
 use crate::access::Actor;
-use crate::builds::{BuildResult, spawn_prebuild_for};
+use crate::builds::{BuildResult, log_path, read_chunk, spawn_prebuild_for};
 use crate::clock::now;
 use crate::db;
 use crate::repos::ChannelKey;
@@ -91,6 +93,12 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
             head_of: head_of.remove(&commit).unwrap_or_default(),
             cached_for: cached_for.remove(&commit).unwrap_or_default(),
             finished_at: result.hosts.values().map(|host| host.built_at).max(),
+            progress: state
+                .build_progress
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&commit)
+                .map(|progress| progress.to_view(&commit)),
             hosts: result
                 .hosts
                 .into_iter()
@@ -109,6 +117,54 @@ pub(super) async fn recent_builds(State(state): State<AppState>) -> Json<BuildsV
         enabled: state.config.builds.enable,
         builds,
     })
+}
+
+#[derive(Deserialize)]
+pub(super) struct LogOffsetQuery {
+    #[serde(default)]
+    offset: u64,
+}
+
+/// One chunk of `commit`'s build log from `offset` on: the same gate (a logged-in reader or
+/// admin) as `GET /api/builds` and `/api/builds/recent`, since a build log can hold anything a
+/// derivation printed, including secrets. 404 when the commit was never built here.
+pub(super) async fn build_log(
+    State(state): State<AppState>,
+    Path(commit): Path<String>,
+    Query(query): Query<LogOffsetQuery>,
+) -> Result<Json<BuildLogChunk>, ApiError> {
+    if !lodestar_proto::is_commit_hash(&commit) {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "commit must be 40 lowercase hex characters".into(),
+        ));
+    }
+    let building = state
+        .build_progress
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .contains_key(&commit);
+    let path = log_path(&state.config.state_dir.join("builds"), &commit);
+    match read_chunk(&path, query.offset) {
+        Some((data, next, at_end)) => Ok(Json(BuildLogChunk {
+            commit,
+            offset: query.offset,
+            data,
+            next,
+            eof: at_end && !building,
+        })),
+        None if building => Ok(Json(BuildLogChunk {
+            commit,
+            offset: query.offset,
+            data: String::new(),
+            next: query.offset,
+            eof: false,
+        })),
+        None => Err(ApiError(
+            StatusCode::NOT_FOUND,
+            format!("no build log for {commit}"),
+        )),
+    }
 }
 
 /// Removes the failed hosts from `commit`'s result; when the commit is a channel's head the

@@ -6,12 +6,16 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, bail};
 use lodestar_proto::is_commit_hash;
 use tokio::task::JoinHandle;
 
+use super::build_log::{BuildLogWriter, log_path, run_header};
+use super::build_log_sink::BuildLogSink;
+use super::build_progress::BuildPhase;
 use super::builder::is_unreachable;
 use super::channel_heads::ChannelHeads;
 use super::result_file::{BuildResult, HostResult, is_built_here};
@@ -20,6 +24,18 @@ use crate::config::ManagedHost;
 use crate::mirror::Mirror;
 use crate::repos::{ChannelKey, DEFAULT_REPO_NAME, Repo, Repos};
 use crate::state::AppState;
+
+/// Finalizes the log and drops the commit from the live progress map when the build attempt
+/// that opened it ends, however it ends (ok, failed, or an early return): a plain local
+/// variable would need `sink.finalize()` at every return point in `ensure_built_locked`, which
+/// is easy to miss on the next change there.
+struct FinalizeOnDrop(Arc<BuildLogSink>);
+
+impl Drop for FinalizeOnDrop {
+    fn drop(&mut self) {
+        self.0.finalize();
+    }
+}
 
 /// How long a result file is kept after it was last written, unless a channel still points at it.
 const RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
@@ -126,6 +142,24 @@ impl BuildGate {
             return Ok(result);
         }
 
+        let log_file_path = log_path(&self.dir, commit);
+        let initial_size = std::fs::metadata(&log_file_path)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        let (writer, attempt) = BuildLogWriter::open(&log_file_path)
+            .with_context(|| format!("opening the build log at {}", log_file_path.display()))?;
+        let log = Arc::new(BuildLogSink::new(
+            commit.to_string(),
+            writer,
+            initial_size,
+            to_build.iter().map(|host| host.name.clone()),
+            state.build_progress.clone(),
+            state.tx.clone(),
+        ));
+        let _finalize = FinalizeOnDrop(log.clone());
+        let channel_label = channels.iter().cloned().collect::<Vec<_>>().join(",");
+        log.marker(None, &run_header(&channel_label, attempt));
+
         let work = self.dir.join("work").join(commit);
         std::fs::create_dir_all(self.dir.join("work"))
             .with_context(|| format!("creating {}", self.dir.join("work").display()))?;
@@ -136,7 +170,13 @@ impl BuildGate {
         // In a task of its own so the worktree is removed when the builder panics too.
         let builder = state.builder.clone();
         let build_dir = work.clone();
-        let outcome = tokio::spawn(async move { builder.build(&build_dir, &to_build).await }).await;
+        let task_log = log.clone();
+        let outcome = tokio::spawn(async move {
+            builder
+                .build_with_log(&build_dir, &to_build, Some(task_log.as_ref()))
+                .await
+        })
+        .await;
         repo.mirror.remove_worktree(&work).await;
         let builds = match outcome {
             Ok(builds) => builds,
@@ -173,7 +213,15 @@ impl BuildGate {
         };
         let (built, refreshed) = (realised(&missing), realised(&refresh));
         let result = self
-            .publish_and_write(state, repo, result, built, refreshed, &channels)
+            .publish_and_write(
+                state,
+                repo,
+                result,
+                built,
+                refreshed,
+                &channels,
+                Some(log.as_ref()),
+            )
             .await?;
         match unreachable {
             Some(reason) => Err(anyhow::Error::msg(reason)),
@@ -229,6 +277,7 @@ impl BuildGate {
     /// cache may have pruned them). Writes the result and the index only after the publish
     /// succeeded; a failed publish records nothing and is an error. On a write, drops index
     /// entries whose repo or channel is no longer configured (design 5).
+    #[allow(clippy::too_many_arguments)]
     async fn publish_and_write(
         &self,
         state: &AppState,
@@ -237,6 +286,7 @@ impl BuildGate {
         mut built: BTreeMap<String, HostResult>,
         refreshed: BTreeMap<String, HostResult>,
         channels: &BTreeSet<String>,
+        log: Option<&BuildLogSink>,
     ) -> anyhow::Result<BuildResult> {
         let commit = result.commit.clone();
         let realised: BTreeSet<String> = built.keys().chain(refreshed.keys()).cloned().collect();
@@ -294,11 +344,21 @@ impl BuildGate {
             );
         }
         if !paths.is_empty() {
+            if let Some(sink) = log {
+                sink.marker(Some(BuildPhase::Publish), "publish");
+            }
             let paths: Vec<String> = paths.into_iter().collect();
             let channels = serde_json::to_value(&index)?;
-            if let Err(error) = state.builder.publish(&commit, &paths, &channels).await {
+            if let Err(error) = state
+                .builder
+                .publish_with_log(&commit, &paths, &channels, log)
+                .await
+            {
                 bail!("publish failed: {error:#}");
             }
+        }
+        if let Some(sink) = log {
+            sink.marker(Some(BuildPhase::Index), "index");
         }
         if !built.is_empty() {
             self.write_result(&result)?;
@@ -400,6 +460,7 @@ impl BuildGate {
                     results,
                     BTreeMap::new(),
                     &channels_of(&hosts),
+                    None,
                 )
                 .await
             }),
@@ -551,6 +612,16 @@ impl BuildGate {
             let result_path = self.result_path(commit);
             std::fs::remove_file(&result_path)
                 .with_context(|| format!("removing {}", result_path.display()))?;
+            // Same retention as the result it belongs to (brief: a failed build's log is kept
+            // as long as its result); missing already (never built here) is not an error.
+            match std::fs::remove_file(log_path(&self.dir, commit)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(error)
+                        .with_context(|| format!("removing the build log of {commit}"));
+                }
+            }
             // Whoever waits on this lock notices it was removed and takes a new one.
             std::fs::remove_file(&lock_path)
                 .with_context(|| format!("removing {}", lock_path.display()))?;

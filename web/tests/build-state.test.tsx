@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ChannelBuildView } from "@/bindings/ChannelBuildView";
 import type { ChannelView } from "@/bindings/ChannelView";
 import { ChannelStrip } from "@/components/fleet/ChannelStrip";
-import { fakeActions, me, REV, withActions } from "./helpers";
+import { fakeActions, me, NOW, REV, withActions } from "./helpers";
 
 const channel = (build: ChannelBuildView | null): ChannelView => ({
   name: "stable",
@@ -27,7 +27,7 @@ function show(build: ChannelBuildView | null) {
   return render(
     withActions(
       fakeActions(),
-      <ChannelStrip channels={[channel(build)]} pair={null} candidate={null} />,
+      <ChannelStrip channels={[channel(build)]} pair={null} candidate={null} now={NOW} />,
       { viewer: me({}) },
     ),
   );

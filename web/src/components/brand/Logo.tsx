@@ -11,7 +11,7 @@ export function StarMark({ className }: { className?: string }) {
 }
 
 /**
- * The star mark on its accent square and the wordmark in Manrope 800 (the page's only h1).
+ * The star mark on its accent square and the wordmark in Plex Sans 600 (the page's only h1).
  * `children` is the small line under the wordmark.
  */
 export function Logo({ children, className }: { children?: ComponentChildren; className?: string }) {
@@ -21,9 +21,7 @@ export function Logo({ children, className }: { children?: ComponentChildren; cl
         <StarMark className="size-5" />
       </div>
       <div>
-        <h1 className="font-sans m-0 text-2xl leading-tight font-extrabold tracking-tight">
-          lodestar
-        </h1>
+        <h1 className="font-sans m-0 text-2xl leading-tight font-semibold tracking-tight">lodestar</h1>
         {children && <div className="text-muted flex items-center gap-1.5 text-[12.5px]">{children}</div>}
       </div>
     </div>

@@ -217,6 +217,20 @@ async fn a_listed_file_is_never_written_truncated_or_removed() {
 }
 
 #[tokio::test]
+async fn a_listed_directory_is_left_out() {
+    let fixture = Fixture::with_read_files(&["keys"]);
+    for access in EVERY_ACCESS {
+        assert!(fixture.can_read("worktree/flake.nix", access).await);
+        for secret in ["keys/deploy", "keys/builder", "keys/git-token"] {
+            assert!(
+                !fixture.can_read(secret, access).await,
+                "{secret} is readable through a listed directory for {access:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_listed_file_that_does_not_exist_is_left_out() {
     let fixture = Fixture::with_read_files(&["keys/not-provisioned-yet", "keys/git-token"]);
     for access in EVERY_ACCESS {

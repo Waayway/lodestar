@@ -121,7 +121,14 @@ impl NixSandbox {
         rules.push((worktree.to_path_buf(), matches!(access, Access::Update)));
         rules.extend(self.extra.iter().map(|path| (path.clone(), true)));
         // The updater and the evaluations both fetch inputs, so every `Access` gets these.
-        rules.extend(self.read_files.iter().map(|path| (path.clone(), false)));
+        // Only regular files (a symlink counts as its target): a listed directory would
+        // open everything beneath it, so it is left out like a missing file.
+        rules.extend(
+            self.read_files
+                .iter()
+                .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()))
+                .map(|path| (path.clone(), false)),
+        );
         // A linked worktree's git directory (and the repository's common directory) live
         // outside it.
         rules.extend(git_dirs(worktree).into_iter().map(|path| (path, false)));

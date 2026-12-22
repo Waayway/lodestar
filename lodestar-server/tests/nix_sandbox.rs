@@ -13,6 +13,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_read_files(&[])
+    }
+
+    /// Like `new`, with `read_files` (relative to the fixture's root) also readable.
+    fn with_read_files(read_files: &[&str]) -> Self {
         let root = tempfile::tempdir().unwrap();
         for dir in ["state", "worktree", "keys"] {
             std::fs::create_dir(root.path().join(dir)).unwrap();
@@ -20,8 +25,10 @@ impl Fixture {
         std::fs::write(root.path().join("state/lodestar.db"), "sessions").unwrap();
         std::fs::write(root.path().join("keys/deploy"), "deploy key").unwrap();
         std::fs::write(root.path().join("keys/builder"), "builder key").unwrap();
+        std::fs::write(root.path().join("keys/git-token"), "git token").unwrap();
         std::fs::write(root.path().join("worktree/flake.nix"), "{ }").unwrap();
-        let sandbox = NixSandbox::new(root.path().join("state/nix-sandbox"));
+        let sandbox = NixSandbox::new(root.path().join("state/nix-sandbox"))
+            .also_read(read_files.iter().map(|name| root.path().join(name)));
         Self { root, sandbox }
     }
 
@@ -160,4 +167,62 @@ async fn a_linked_worktree_reads_its_git_directory() {
             .can_read("state/lodestar.db", Access::Evaluate)
             .await
     );
+}
+
+const EVERY_ACCESS: [Access<'static>; 3] = [
+    Access::Evaluate,
+    Access::Update,
+    Access::Builder { key: None },
+];
+
+#[tokio::test]
+async fn a_listed_file_is_readable_and_its_siblings_are_not() {
+    let fixture = Fixture::with_read_files(&["keys/git-token"]);
+    for access in EVERY_ACCESS {
+        assert!(
+            fixture.can_read("keys/git-token", access).await,
+            "the listed file is unreadable for {access:?}"
+        );
+        for sibling in ["keys/deploy", "keys/builder", "state/lodestar.db"] {
+            assert!(
+                !fixture.can_read(sibling, access).await,
+                "{sibling} is readable for {access:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_listed_file_is_never_written_truncated_or_removed() {
+    let fixture = Fixture::with_read_files(&["keys/git-token"]);
+    let token = fixture.path("keys/git-token");
+    let token = token.display();
+    for access in EVERY_ACCESS {
+        for script in [
+            format!("echo x >> '{token}'"),
+            format!("echo x > '{token}'"),
+            format!(": > '{token}'"),
+            format!("rm '{token}'"),
+        ] {
+            assert!(
+                !fixture.run(&script, access).await.0,
+                "`{script}` succeeded for {access:?}"
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(fixture.path("keys/git-token")).unwrap(),
+            "git token"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_listed_file_that_does_not_exist_is_left_out() {
+    let fixture = Fixture::with_read_files(&["keys/not-provisioned-yet", "keys/git-token"]);
+    for access in EVERY_ACCESS {
+        assert!(fixture.can_read("worktree/flake.nix", access).await);
+        assert!(fixture.can_read("keys/git-token", access).await);
+        assert!(!fixture.can_read("keys/not-provisioned-yet", access).await);
+        assert!(!fixture.can_read("keys/deploy", access).await);
+    }
 }

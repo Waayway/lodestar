@@ -720,9 +720,23 @@ So every `nix` command on a channel's flake runs with the lock **as committed** 
   `/var/lib/lodestar-server/nix-sandbox/` (and the worktree, for the updater's
   `nix flake update`). The commands that talk to the builder can also read
   `builds.sshKeyFile` and `~/.ssh/config`, and write `~/.ssh/known_hosts`. Nothing else
-  is reachable, so no input can make Nix read, or copy to the store, the deploy key, the
-  OIDC client secret or the database. Without Landlock no Nix command runs: every
-  build and update fails with `Landlock is not available`.
+  is reachable (but for `nixSandbox.readFiles`, below), so no input can make Nix read,
+  or copy to the store, the deploy key, the OIDC client secret or the database. Without
+  Landlock no Nix command runs: every build and update fails with `Landlock is not
+  available`.
+- `services.lodestar-server.nixSandbox.readFiles` (`nix_sandbox_read_files` in
+  `config.json`, empty by default) lists files that every confined `nix` can read and
+  never write, whatever it does (evaluate, update, build on the builder). It exists for a
+  private flake input: a git credential helper in the unit's environment
+  (`GIT_CONFIG_*`) prints a token from such a file. Without the entry the helper gets
+  `Permission denied`, the input is not fetched, the updater is `eval-failed` and no
+  software moves. List the token file itself (owner `lodestar-server`, mode `0400`),
+  never its directory. A listed file that does not exist is left out, so the fetch then
+  fails on the missing token and the sandbox is not the cause. Security consequence: git,
+  ssh and anything else the confined `nix` starts can read the token. A flake cannot
+  read it through Nix itself: `restrict-eval` refuses `builtins.readFile` of a path
+  outside the flake. Use a read-only token and key the helper to one host
+  (`credential.https://github.com.helper`), so git sends the token to that host only.
 - Before Nix runs, `flake.lock` must be a regular file whose every node is locked from a
   remote source (`github`, `gitlab`, `sourcehut`, `git` over `https://`/`ssh://`,
   `tarball`/`file` over `https://`) or a relative `path` inside the flake. Anything else

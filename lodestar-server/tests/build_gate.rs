@@ -196,6 +196,7 @@ async fn fixture_with_hosts(hosts: Vec<ManagedHost>) -> Fixture {
         },
         metrics: None,
         nix_bin: "nix".into(),
+        nix_sandbox_read_files: Vec::new(),
         agent_token_files: agent_token_files(
             dir.path(),
             hosts.iter().map(|managed_host| managed_host.name.as_str()),

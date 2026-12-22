@@ -216,6 +216,7 @@ async fn state_with(links: Vec<Link>) -> (AppState, tempfile::TempDir) {
         builds: Default::default(),
         metrics: None,
         nix_bin: "nix".into(),
+        nix_sandbox_read_files: Vec::new(),
         agent_token_files: agent_token_files(dir.path(), ["alpha"]),
     };
     let connection = db::connect(&config.state_dir).await.unwrap();

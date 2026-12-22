@@ -185,6 +185,7 @@ async fn env_build(
         },
         metrics: None,
         nix_bin: "nix".into(),
+        nix_sandbox_read_files: Vec::new(),
         agent_token_files: agent_token_files(
             dir.path(),
             hosts.iter().map(|managed_host| managed_host.name.as_str()),
@@ -1892,6 +1893,7 @@ async fn env_promote_disabled(
         builds: Default::default(),
         metrics: None,
         nix_bin: "nix".into(),
+        nix_sandbox_read_files: Vec::new(),
         agent_token_files: agent_token_files(
             dir.path(),
             hosts.iter().map(|managed_host| managed_host.name.as_str()),

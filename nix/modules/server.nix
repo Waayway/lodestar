@@ -549,6 +549,20 @@ in
       };
     };
 
+    nixSandbox.readFiles = mkOption {
+      type = types.listOf types.path;
+      default = [ ];
+      example = [ "/var/lib/opnix/secrets/githubReadonly" ];
+      description = ''
+        Files every `nix` the server runs on a channel's flake may read (never write), on top
+        of what its Landlock sandbox already allows. Every such command, and the git it
+        starts, can read them, so list only what fetching an input needs. This is for a git
+        credential helper's token, which lets the updater and the evaluations fetch a private
+        flake input. A path that does not exist is left out. Use a path outside the Nix store, from
+        a secrets module, readable by the `lodestar-server` user (see `deployKeyFile`).
+      '';
+    };
+
     metrics = {
       address = mkOption {
         type = types.nullOr types.str;
@@ -855,6 +869,9 @@ in
             timeout_secs = cfg.builds.timeoutSecs;
           }
           // lib.optionalAttrs (cfg.builds.sshKeyFile != null) { ssh_key_file = cfg.builds.sshKeyFile; };
+        }
+        // lib.optionalAttrs (cfg.nixSandbox.readFiles != [ ]) {
+          nix_sandbox_read_files = cfg.nixSandbox.readFiles;
         }
         // lib.optionalAttrs (cfg.metrics.address != null) { metrics.listen = metricsListen; }
         // lib.optionalAttrs (cfg.testing.pollSecs != null) { poll_secs = cfg.testing.pollSecs; }

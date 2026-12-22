@@ -198,6 +198,7 @@ fn build_config(
         builds: Default::default(),
         metrics: None,
         nix_bin: "nix".into(),
+        nix_sandbox_read_files: Vec::new(),
         agent_token_files,
     }
 }

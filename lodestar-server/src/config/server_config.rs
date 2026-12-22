@@ -54,6 +54,11 @@ pub struct ServerConfig {
     pub metrics: Option<MetricsConfig>,
     #[serde(default = "default_nix_bin")]
     pub nix_bin: PathBuf,
+    /// Files a confined `nix` (and the git and ssh it starts) may read but not write: the token
+    /// a git credential helper sends for a private flake input. A file that does not exist is
+    /// left out.
+    #[serde(default)]
+    pub nix_sandbox_read_files: Vec<PathBuf>,
     /// Per managed host (by name), the secret file with the token the server sends to its
     /// agent (`Authorization: Bearer`). Every host needs one: the server refuses to start
     /// otherwise.
@@ -165,6 +170,26 @@ mod tests {
                 from: "main".into(),
                 to: "release".into()
             })
+        );
+    }
+
+    #[test]
+    fn nix_sandbox_read_files_default_to_none_and_are_configurable() {
+        let base = r#""listen":"127.0.0.1:8080","agent_port":7461,"hosts_file":"/h.json",
+            "repo_url":"u","push_url":"p","state_dir":"/s","access":{"kind":"disabled"},
+            "online":{"kind":"tailscale"}"#;
+        let plain: ServerConfig = serde_json::from_str(&format!("{{{base}}}")).unwrap();
+        assert!(plain.nix_sandbox_read_files.is_empty());
+        let listed: ServerConfig = serde_json::from_str(&format!(
+            "{{{base},\"nix_sandbox_read_files\":[\"/run/secrets/a\",\"/run/secrets/b\"]}}"
+        ))
+        .unwrap();
+        assert_eq!(
+            listed.nix_sandbox_read_files,
+            [
+                PathBuf::from("/run/secrets/a"),
+                PathBuf::from("/run/secrets/b")
+            ]
         );
     }
 

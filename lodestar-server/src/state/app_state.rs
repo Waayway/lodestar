@@ -99,7 +99,7 @@ impl AppState {
         let (sender, _) = broadcast::channel(BROADCAST_CAPACITY);
         let nix = Arc::new(NixCommand {
             bin: config.nix_bin.clone(),
-            sandbox: NixSandbox::new(config.state_dir.join("nix-sandbox")),
+            sandbox: NixSandbox::from_config(&config),
         });
         let builder = Arc::new(RemoteBuilder::from_config(&config));
         let builds = Arc::new(BuildGate::new(config.state_dir.join("builds")));

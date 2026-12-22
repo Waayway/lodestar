@@ -228,7 +228,7 @@ impl RemoteBuilder {
             ssh_key_file: config.builds.ssh_key_file.clone(),
             publish_command: config.builds.publish_command.clone(),
             timeout: Duration::from_secs(config.builds.timeout_secs),
-            sandbox: NixSandbox::new(config.state_dir.join("nix-sandbox")),
+            sandbox: NixSandbox::from_config(config),
         }
     }
 

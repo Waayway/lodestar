@@ -8,15 +8,18 @@
 //! Readable: the Nix store, Nix's configuration, TLS roots and resolver files, the worktree
 //! (and its git directory), and a private home, cache and temporary directory under
 //! `<state_dir>/nix-sandbox`. Commands that talk to the remote builder also get its SSH key
-//! and `~/.ssh` (for `known_hosts`). Nothing else under the state directory, and no other
-//! secret, is readable. Without Landlock (Linux 5.13+, enabled in the kernel's `lsm=`) no Nix
-//! command runs at all.
+//! and `~/.ssh` (for `known_hosts`), and every command can read the files the config lists in
+//! `nix_sandbox_read_files` (a git credential helper's token). Nothing else under the state
+//! directory, and no other secret, is readable. Without Landlock (Linux 5.13+, enabled in the
+//! kernel's `lsm=`) no Nix command runs at all.
 
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use tokio::process::Command;
+
+use crate::config::ServerConfig;
 
 /// What a confined `nix` may do besides evaluating.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +38,8 @@ pub struct NixSandbox {
     dir: PathBuf,
     /// Further readable and writable paths (tests: where their fake `nix` lives).
     extra: Vec<PathBuf>,
+    /// Files every confined command may read (never write), whatever its `Access`.
+    read_files: Vec<PathBuf>,
 }
 
 /// Directories Nix (and git, ssh) read: the store and system configuration.
@@ -69,7 +74,21 @@ impl NixSandbox {
         Self {
             dir: dir.into(),
             extra: Vec::new(),
+            read_files: Vec::new(),
         }
+    }
+
+    /// The sandbox under `config.state_dir`, which also lets confined commands read
+    /// `config.nix_sandbox_read_files`.
+    pub fn from_config(config: &ServerConfig) -> Self {
+        Self::new(config.state_dir.join("nix-sandbox"))
+            .also_read(config.nix_sandbox_read_files.clone())
+    }
+
+    /// Also lets confined commands read (not write) each of `files`, for every `Access`.
+    pub fn also_read(mut self, files: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.read_files.extend(files);
+        self
     }
 
     /// Also lets confined commands read and write beneath `path`.
@@ -101,6 +120,15 @@ impl NixSandbox {
         ]);
         rules.push((worktree.to_path_buf(), matches!(access, Access::Update)));
         rules.extend(self.extra.iter().map(|path| (path.clone(), true)));
+        // The updater and the evaluations both fetch inputs, so every `Access` gets these.
+        // Only regular files (a symlink counts as its target): a listed directory would
+        // open everything beneath it, so it is left out like a missing file.
+        rules.extend(
+            self.read_files
+                .iter()
+                .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()))
+                .map(|path| (path.clone(), false)),
+        );
         // A linked worktree's git directory (and the repository's common directory) live
         // outside it.
         rules.extend(git_dirs(worktree).into_iter().map(|path| (path, false)));

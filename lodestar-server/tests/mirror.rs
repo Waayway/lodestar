@@ -88,6 +88,7 @@ fn config(state_dir: &Path, repository_url: &str) -> ServerConfig {
         builds: Default::default(),
         metrics: None,
         nix_bin: "nix".into(),
+        nix_sandbox_read_files: Vec::new(),
         agent_token_files: Default::default(),
     }
 }

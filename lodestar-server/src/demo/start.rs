@@ -149,6 +149,7 @@ pub async fn start(listen: SocketAddr, speed: f64) -> anyhow::Result<DemoHandle>
         builds: Default::default(),
         metrics: None,
         nix_bin: "nix".into(),
+        nix_sandbox_read_files: Vec::new(),
         agent_token_files,
     };
     let (links, services_task): (Vec<Link>, _) = start_demo_services().await?;

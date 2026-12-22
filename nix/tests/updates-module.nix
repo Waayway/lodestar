@@ -56,6 +56,12 @@ let
 
   plain = mkSystem { };
   withMetrics = mkSystem { services.lodestar-server.metrics.address = "10.0.10.170"; };
+  withReadFiles = mkSystem {
+    services.lodestar-server.nixSandbox.readFiles = [
+      "/run/secrets/github-readonly"
+      "/run/secrets/other-token"
+    ];
+  };
   withMetricsV6 = mkSystem {
     services.lodestar-server.metrics = {
       address = "fd00::1";
@@ -266,6 +272,16 @@ let
     {
       ok = (serverJson withMetricsV6).metrics == { listen = "[fd00::1]:9000"; };
       what = "an IPv6 metrics address is bracketed";
+    }
+    {
+      ok = !((serverJson plain) ? nix_sandbox_read_files);
+      what = "no nix_sandbox_read_files key while nixSandbox.readFiles is empty";
+    }
+    {
+      ok =
+        (serverJson withReadFiles).nix_sandbox_read_files
+        == withReadFiles.config.services.lodestar-server.nixSandbox.readFiles;
+      what = "config.json lists exactly the files of nixSandbox.readFiles, in order";
     }
     {
       ok =

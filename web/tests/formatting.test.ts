@@ -28,6 +28,7 @@ import {
   skipReasonText,
   triggerLabel,
 } from "@/lib/format";
+import { hostStatusStyle } from "@/lib/tones";
 import { GROUP_KEY, readGroupMode, writeGroupMode } from "@/lib/groupMode";
 import { ago, durationLabel } from "@/lib/time";
 
@@ -187,8 +188,19 @@ describe("hostStatus", () => {
 
   it("then how the machine stands, with the behind note only when nothing is wrong", () => {
     expect(text({ behind: 0 })).toEqual({ tone: "ok", text: "Up to date", behind: null });
-    expect(text({ behind: 11 })).toEqual({ tone: "idle", text: "Applied", behind: "11 behind" });
-    expect(text({ behind: null })).toEqual({ tone: "idle", text: "Applied", behind: null });
+    const applied = apply({ state: "ok" });
+    expect(text({ behind: 11, last_apply: applied })).toEqual({ tone: "idle", text: "Applied", behind: "11 behind" });
+  });
+
+  it("claims no apply for a machine never applied, or one whose distance is unknown", () => {
+    expect(text({ behind: 11 })).toEqual({ tone: "unknown", text: "Never applied", behind: "11 behind" });
+    expect(text({ behind: null })).toEqual({ tone: "unknown", text: "Unknown", behind: null });
+    expect(text({ behind: null, last_apply: apply({ state: "ok" }) })).toEqual({
+      tone: "unknown",
+      text: "Unknown",
+      behind: null,
+    });
+    expect(hostStatusStyle.unknown.tone).toBe("neutral");
   });
 });
 

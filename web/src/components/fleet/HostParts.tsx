@@ -22,6 +22,7 @@ import {
   hostTone,
   locationLabel,
   osBrand,
+  runningRev,
   shortRev,
   stripDirty,
 } from "@/lib/format";
@@ -142,13 +143,14 @@ export function HostStatus({ host: h, now }: { host: HostView; now: number }) {
 export function RunningInfo({ host: h }: { host: HostView }) {
   const c = h.checkout;
   const flags = c ? checkoutFlags(c, h.running) : [];
+  const running = runningRev(h.running);
   return (
     <>
-      {h.running === null ? (
+      {running === null ? (
         <span className="text-muted">unknown</span>
       ) : (
         <div className="flex items-center gap-1.5">
-          <CommitHash rev={stripDirty(h.running)} />
+          <CommitHash rev={stripDirty(running)} />
           {h.running_dirty && (
             <span className="bg-warn-soft text-warn rounded-full px-1.5 py-px text-[11px] font-semibold">
               dirty

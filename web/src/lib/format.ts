@@ -85,20 +85,23 @@ export function applyBadge(
   }
 }
 
-/** The state of a machine as a whole: `warn` is an agent that does not answer. */
-export type HostTone = ApplyTone | "off" | "warn";
+/** The state of a machine as a whole: `warn` is an agent that does not answer, `unknown` a
+ * machine nothing good can be said of (never applied, or how far behind it is unknown). */
+export type HostTone = ApplyTone | "off" | "warn" | "unknown";
 
 /**
  * The one state that best describes a machine, used by both the summary tiles and the row
  * stripe. A running, failed or skipped apply wins (also on a machine that is off now), then an
- * agent that does not answer, then off; else ok when it runs its channel's newest commit.
+ * agent that does not answer, then off; else ok when it runs its channel's newest commit,
+ * idle when it is behind after an apply that worked, and otherwise unknown.
  */
 export function hostTone(h: HostView): HostTone {
   const t = applyBadge(h.last_apply).tone;
   if (t === "running" || t === "failed" || t === "skipped") return t;
   if (h.online === "agent_unreachable") return "warn";
   if (h.online === "off") return "off";
-  return h.behind === 0 ? "ok" : "idle";
+  if (h.behind === 0) return "ok";
+  return h.behind !== null && h.last_apply?.state === "ok" ? "idle" : "unknown";
 }
 
 /** The one rule for "needs attention": a failed or skipped apply, or an agent not answering. */
@@ -220,6 +223,12 @@ export function hostStatus(
     case "warn":
     case "off":
       return { tone, text: onlineLabel(h, now), behind: null };
+    case "unknown":
+      return {
+        tone,
+        text: h.behind === null ? "Unknown" : applyBadge(h.last_apply).text,
+        behind: h.behind === null ? null : behindLabel(h.behind),
+      };
     default:
       return {
         tone,
@@ -287,6 +296,9 @@ export function fleetCounts(hosts: HostView[]): FleetCounts {
 /** A revision without its `-dirty` suffix. */
 export const stripDirty = (rev: string) => rev.replace(/-dirty$/, "");
 
+/** A host's running revision; null when it has none or its agent could not tell ("unknown"). */
+export const runningRev = (running: string | null) => (running === "unknown" ? null : running);
+
 /** What is notable about a host's checkout; empty when it is clean and running. */
 export function checkoutFlags(
   c: CheckoutStatus,
@@ -296,7 +308,8 @@ export function checkoutFlags(
   if (c.dirty) flags.push({ text: "local changes", warn: true });
   if (c.untracked > 0) flags.push({ text: `${c.untracked} untracked`, warn: false });
   if (c.ahead !== null && c.ahead > 0) flags.push({ text: `${c.ahead} ahead`, warn: true });
-  if (c.head !== null && running !== null && c.head !== stripDirty(running))
+  const rev = runningRev(running);
+  if (c.head !== null && rev !== null && c.head !== stripDirty(rev))
     flags.push({ text: "checkout is not the running system", warn: true });
   return flags;
 }

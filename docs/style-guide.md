@@ -122,7 +122,7 @@ are `ok`, `info`, `warn`, `bad`, `accent` and `neutral` (muted text on a chip).
 | Building | `info` on `info-soft` | `Building` (rotate-cw, spins) | "Applying" |
 | Skipped | `warn` on `warn-soft` | `Skipped` (pen-line) | "Skipped: local changes in /path", ... |
 | Failed | `bad` on `bad-soft` | `Failed` (circle-x) | "Build failed (exit 1)", "Failed" |
-| Never applied / idle | `muted` on `chip` | `Idle` (circle-dashed) | "Never applied", "Idle" |
+| Never applied / idle / unknown | `muted` on `chip` | `Idle` (circle-dashed) | "Never applied", "Idle", "Unknown" |
 | Online | `ok` dot with an `ok-soft` ring | none | "Online" |
 | Agent not answering | `warn` | `Unreachable` (wifi-off) | "Agent not answering" |
 | Off | `muted` | `Off` (power) | "Off · last seen 2h ago", "Off" |
@@ -156,9 +156,10 @@ order the mockup sets — what is happening or broken beats where the machine st
 | 3 | the last apply was skipped | `warn` badge, "Skipped: …" |
 | 4 | the agent does not answer | `warn` badge, "Agent not answering" |
 | 5 | the machine is off | muted text, not a badge: "Off · last seen 2h ago" |
-| 6 | nothing is wrong | `ok` badge, "Up to date" at 0 behind, else "Applied" |
+| 6 | nothing is wrong | `ok` badge, "Up to date" at 0 behind, "Applied" when behind after an apply that worked |
+| 7 | nothing good is known | `neutral` badge: "Never applied" (behind, no apply), "Unknown" (distance unknown) |
 
-Only case 6 carries the quiet `--faint` mono sub-note "11 behind"; anything wrong says the
+Only cases 6 and 7 carry the quiet `--faint` mono sub-note "11 behind"; anything wrong says the
 wrong thing instead of how far behind it is. Off is deliberately the one case that is not a
 badge: a machine someone turned off is not asking for attention.
 

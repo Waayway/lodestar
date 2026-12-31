@@ -38,6 +38,14 @@ export function resolveRepo(snap: Snapshot, repo: string): RepoView {
   );
 }
 
+/** A repo's state line ("eval failed: <nix error>") as its short name and the error; null when
+ * the repo is ok. */
+export function repoState(state: string): { summary: string; detail: string | null } | null {
+  if (state === "ok") return null;
+  const at = state.indexOf(": ");
+  return at < 0 ? { summary: state, detail: null } : { summary: state.slice(0, at), detail: state.slice(at + 2) };
+}
+
 export function findChannel(snap: Snapshot, repo: string, channel: string): ChannelView | null {
   return channelsOfRepo(snap, repo).find((c) => c.name === channel) ?? null;
 }

@@ -8,6 +8,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { Section } from "@/components/layout/Section";
 import { InspectorPane } from "@/components/rail/InspectorPane";
 import { RailPane } from "@/components/rail/RailPane";
+import { RepoAlert } from "@/components/rail/RepoAlert";
 import { useAudit, useRecentBuilds, useUpdates } from "@/connection/hooks";
 import { Audit } from "@/icons";
 import { cn } from "@/lib/cn";
@@ -19,6 +20,7 @@ import {
   repoBuilds,
   repoHosts,
   repoNames,
+  repoState,
   resolveRepo,
 } from "@/lib/rail";
 import { goToFleet, useFleetRoute } from "@/lib/railRoute";
@@ -62,8 +64,17 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
       : repo !== undefined
         ? defaultChannelOfRepo(snap, repo)
         : null;
+  // Every failing repo, not only the one shown: one with no host list has no channel to open.
+  const alerts = repos.map((name) => (
+    <RepoAlert key={name} repo={resolveRepo(snap, name)} named={repos.length > 1} />
+  ));
   if (repo === undefined || channel === null || channel === undefined)
-    return <EmptyState title="No channels yet." />;
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        {alerts}
+        <EmptyState title="No channels yet." />
+      </div>
+    );
 
   const repoView = resolveRepo(snap, repo);
   const channels = channelsOfRepo(snap, repo);
@@ -74,6 +85,7 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
   return (
     <div className="flex flex-col gap-3">
       {repos.length > 1 && <RepoSwitcher snap={snap} repos={repos} active={repo} />}
+      {alerts}
       <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
         <RailPane
           repo={repo}
@@ -109,7 +121,7 @@ function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]
     <div role="tablist" aria-label="Repo" className="flex gap-1.5">
       {repos.map((name) => {
         const channel = defaultChannelOfRepo(snap, name);
-        const state = resolveRepo(snap, name).state;
+        const state = repoState(resolveRepo(snap, name).state);
         return (
           <button
             key={name}
@@ -117,6 +129,7 @@ function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]
             role="tab"
             aria-selected={name === active}
             data-repo={name}
+            disabled={channel === null}
             onClick={() => channel !== null && goToFleet(name, channel)}
             className={cn(
               "rounded-full border px-2.5 py-1 text-[11.5px] font-semibold",
@@ -124,9 +137,9 @@ function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]
             )}
           >
             {name}
-            {state !== "ok" && (
+            {state !== null && (
               <span data-repo-state className="text-warn ml-1.5 font-normal normal-case">
-                {state}
+                {state.summary}
               </span>
             )}
           </button>

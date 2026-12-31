@@ -255,6 +255,9 @@ the rail with the machine list under it, and a selection's detail in place of bo
   commit — glyph (building/ok/failed/cached), short hash, subject, its pinned machines (loud
   when offline or failed), age. Shared by the rail's own list and a machine's "missing commits"
   list (`MachineDetail`).
+- **RepoAlert** `{ repo, named }`: for a repo whose state is not `ok`, a `warn` alert above the
+  rail saying which machine list is shown, with the full error behind "Show the error"; the
+  repo switch carries only the short state ("eval failed", "no host list").
 - **ChannelSwitcher** `{ channels, active, repo }`: a tab per channel in the repo; hidden with
   only one.
 - **ChannelApplyPrimary** `{ channel, repo?, hosts }`: the one filled primary on the fleet

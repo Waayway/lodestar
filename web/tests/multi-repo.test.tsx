@@ -106,7 +106,40 @@ describe("several repos on the dashboard", () => {
     expect(repoTab(container, "servers").querySelector("[data-repo-state]")).toBeNull();
     const workstationsState = repoTab(container, "workstations").querySelector("[data-repo-state]")!;
     expect(workstationsState.className).toContain("text-warn");
-    expect(workstationsState.textContent).toBe("eval failed: timed out");
+    expect(workstationsState.textContent).toBe("eval failed");
+    expect(screen.getByRole("alert").textContent).toContain("timed out");
+  });
+
+  const LONG_ERROR = Array.from({ length: 40 }, (_, i) => `error: line ${i}`).join("\n");
+
+  it("keeps a long eval error out of the pill, in full in an alert", () => {
+    const snap = twoRepoSnap();
+    snap.repos = [repoView({ name: "servers" }), repoView({ name: "workstations", state: `eval failed: ${LONG_ERROR}` })];
+    const { container } = show(snap);
+    expect(repoTab(container, "workstations").textContent).toBe("workstationseval failed");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("workstations: eval failed. The machines shown are from the last good");
+    expect(alert.querySelector("details pre")!.textContent).toBe(LONG_ERROR);
+  });
+
+  it("shows the alert with only one repo", () => {
+    const snap = twoRepoSnap();
+    snap.hosts = [snap.hosts[0]];
+    snap.channels = snap.channels.filter((c) => c.repo === "servers");
+    snap.repos = [repoView({ name: "servers", state: "eval failed: timed out" })];
+    show(snap);
+    expect(screen.getByRole("alert").textContent).toContain("eval failed");
+  });
+
+  it("shows why a repo with no channels has none", () => {
+    const snap = twoRepoSnap();
+    snap.hosts = [snap.hosts[0]];
+    snap.channels = snap.channels.filter((c) => c.repo === "servers");
+    snap.repos = [repoView({ name: "servers" }), repoView({ name: "workstations", state: "no host list: boom" })];
+    const { container } = show(snap);
+    expect(screen.getByRole("alert").textContent).toContain("workstations: no host list.");
+    expect(screen.getByRole("alert").textContent).toContain("boom");
+    expect((repoTab(container, "workstations") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("keeps separate channel histories and promote pairs for the same channel name in two repos", async () => {

@@ -19,6 +19,7 @@ import { useUpdates } from "@/connection/hooks";
 import { count, locationLabel, osLabel, roleLabel } from "@/lib/format";
 import { buildKind, newerBuilds } from "@/lib/rail";
 import { goToFleet } from "@/lib/railRoute";
+import { cn } from "@/lib/cn";
 import { ago } from "@/lib/time";
 
 export function MachineDetail({
@@ -51,11 +52,20 @@ export function MachineDetail({
             .join(" · ")}
         </div>
       </div>
-      {(host.last_apply?.state === "failed" || host.online === "off") && (
-        <div className="bg-bad-soft text-bad rounded-md px-3 py-2 text-[12.5px]">
-          {host.online === "off"
-            ? `Offline since ${host.last_seen !== null ? ago(host.last_seen, now) : "unknown"}`
-            : `Last apply failed: ${host.last_apply?.message ?? "no message"}`}
+      {host.last_apply?.state === "failed" && (
+        <div className="bg-bad-soft text-bad rounded-md px-3 py-2 text-[12.5px] break-words">
+          Last apply failed: {host.last_apply.message ?? "no message"}
+        </div>
+      )}
+      {host.online === "off" && (
+        // A workstation someone turned off is not a fault (see `hostProblem`).
+        <div
+          className={cn(
+            "rounded-md px-3 py-2 text-[12.5px]",
+            host.role === "workstation" ? "bg-chip text-muted" : "bg-bad-soft text-bad",
+          )}
+        >
+          Offline since {host.last_seen !== null ? ago(host.last_seen, now) : "unknown"}
         </div>
       )}
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[13px]">

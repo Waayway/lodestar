@@ -247,14 +247,16 @@ the rail with the machine list under it, and a selection's detail in place of bo
 
 - **RailPane** `{ repo, channel, channels, channelView, builds, hosts, pair, candidate,
   selection, now, hidden }`: the channel switch (`ChannelSwitcher`), the head commit and its
-  live build state (a pulsing row linking to the commit), failed/offline machines as loud rows,
+  live build state (a pulsing row linking to the commit), a row per machine that needs a look
+  (`hostProblem`: `bad` for a failed apply, even on a machine that is off, and for an off server;
+  `warn` for a skipped apply or a silent agent; an off workstation has none),
   the scrollable commit history (`CommitRow` each), an orphans note for a host whose running
   commit is outside the visible window, and a promote foot (`PromoteDialog`) when the repo has
   a candidate. `hidden` CSS-hides it below 900 px once something is selected (mobile's detail
   view).
 - **CommitRow** `{ build: BuildView, kind: BuildKind, pinned, selected, now, onSelect }`: one
-  commit — glyph (building/ok/failed/cached), short hash, subject, its pinned machines (loud
-  when offline or failed), age. Shared by the rail's own list and a machine's "newer builds"
+  commit — glyph (building/ok/failed/cached), short hash, subject, its pinned machines (in
+  the tone of `hostProblem`), age. Shared by the rail's own list and a machine's "newer builds"
   list (`MachineDetail`).
 - **RepoAlert** `{ repo, named }`: for a repo whose state is not `ok`, a `warn` alert above the
   rail saying which machine list is shown, with the full error behind "Show the error"; the

@@ -99,6 +99,19 @@ export function orphanHosts(hosts: HostView[], repo: string, builds: BuildView[]
   );
 }
 
+export type HostProblem = { tone: "bad" | "warn"; text: string };
+
+/** What about a machine should catch the eye in the rail, the worst of it; null when nothing.
+ * A failed apply always does. A workstation that is off is quiet (someone turned it off); a
+ * server that is off is not. */
+export function hostProblem(h: HostView): HostProblem | null {
+  if (h.last_apply?.state === "failed") return { tone: "bad", text: "apply failed" };
+  if (h.online === "off" && h.role !== "workstation") return { tone: "bad", text: "offline" };
+  if (h.last_apply?.state === "skipped") return { tone: "warn", text: "apply skipped" };
+  if (h.online === "agent_unreachable") return { tone: "warn", text: "agent not answering" };
+  return null;
+}
+
 export type BuildKind = "building" | "ok" | "failed" | "cached";
 
 /** A channel as `building` and `cached_for` name it (the server's `ChannelKey`): bare for the

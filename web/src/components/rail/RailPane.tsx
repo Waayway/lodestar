@@ -1,6 +1,6 @@
 // The left pane: the selected channel's recent commit history, newest first, with the channel
-// head's live build state, offline/failed machines called out loud, and a promote foot when
-// this repo has something ready to ship. DIRECTION.md's rail, ported to Tailwind.
+// head's live build state, machines that need a look called out (`hostProblem`), and a promote
+// foot when this repo has something ready to ship. DIRECTION.md's rail, ported to Tailwind.
 import type { BuildView } from "@/bindings/BuildView";
 import type { ChannelView } from "@/bindings/ChannelView";
 import type { HostView } from "@/bindings/HostView";
@@ -11,8 +11,8 @@ import { ChannelApplyPrimary } from "@/components/rail/ChannelApplyPrimary";
 import { ChannelSwitcher } from "@/components/rail/ChannelSwitcher";
 import { CommitRow } from "@/components/rail/CommitRow";
 import { useBuildProgress } from "@/connection/hooks";
-import { Building, Failed } from "@/icons";
-import { buildKind, hostsAt, isBuildingFor, orphanHosts } from "@/lib/rail";
+import { Attention, Building, Failed } from "@/icons";
+import { buildKind, hostProblem, hostsAt, isBuildingFor, orphanHosts } from "@/lib/rail";
 import type { Selection } from "@/lib/railRoute";
 import { goToFleet } from "@/lib/railRoute";
 import { cn } from "@/lib/cn";
@@ -55,7 +55,12 @@ export function RailPane({
   const headBuild = channelView?.head ? (builds.find((b) => b.commit === channelView.head) ?? null) : null;
   const building = headBuild !== null && isBuildingFor(headBuild, repo, channel);
   const progress = useBuildProgress(building ? headBuild!.commit : null);
-  const problems = hosts.filter((h) => h.last_apply?.state === "failed" || h.online === "off");
+  const problems = hosts
+    .flatMap((h) => {
+      const problem = hostProblem(h);
+      return problem === null ? [] : [{ h, ...problem }];
+    })
+    .sort((a, b) => a.tone.localeCompare(b.tone));
   const orphans = builds.length === 0 ? [] : orphanHosts(hosts, repo, builds);
   const repoArg = repo === "default" ? undefined : repo;
   // `behind` means "behind its own channel's head", so the mobile apply button's count stays
@@ -98,15 +103,23 @@ export function RailPane({
               : "building…"}
           </button>
         )}
-        {problems.map((h) => (
+        {problems.map(({ h, tone, text }) => (
           <button
             key={h.name}
             type="button"
+            data-problem={h.name}
             onClick={() => goToFleet(repo, channel, { kind: "machine", name: h.name })}
-            className="bg-bad-soft text-bad flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] font-medium"
+            className={cn(
+              "flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] font-medium",
+              tone === "bad" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn",
+            )}
           >
-            <Failed aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{h.name} — {h.online === "off" ? "offline" : "apply failed"}</span>
+            {tone === "bad" ? (
+              <Failed aria-hidden="true" className="size-3.5 shrink-0" />
+            ) : (
+              <Attention aria-hidden="true" className="size-3.5 shrink-0" />
+            )}
+            <span className="min-w-0 truncate">{h.name} — {text}</span>
           </button>
         ))}
       </div>

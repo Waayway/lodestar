@@ -449,3 +449,40 @@ describe("the channel's apply confirmation", () => {
     expect((screen.getByRole("button", { name: "All up to date" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("what is loud in the rail", () => {
+  const failed = { apply_id: "a1", commit: HEAD, state: "failed", skip_reason: null, message: "switch broke", exit_code: 1, started_at: NOW, finished_at: NOW } as const;
+  const hosts = [
+    host({ name: "sleeper", role: "workstation", online: "off", running: HEAD }),
+    host({ name: "apollo", role: "workstation", online: "off", running: HEAD, last_apply: failed }),
+    host({ name: "nas", role: "server", online: "off", running: HEAD }),
+    host({ name: "dirty", running: HEAD, last_apply: { ...failed, state: "skipped", skip_reason: "dirty" } }),
+    host({ name: "mute", online: "agent_unreachable", running: HEAD }),
+  ];
+
+  it("keeps an off workstation quiet, and says a failed apply even on a machine that is off", () => {
+    const { container } = renderRail({ builds: [build({ commit: HEAD })], hosts });
+    const rows = [...container.querySelectorAll("[data-problem]")].map((row) => [
+      row.textContent,
+      row.className.includes("text-bad") ? "bad" : "warn",
+    ]);
+    expect(rows).toEqual([
+      ["apollo — apply failed", "bad"],
+      ["nas — offline", "bad"],
+      ["dirty — apply skipped", "warn"],
+      ["mute — agent not answering", "warn"],
+    ]);
+    const pins = [...container.querySelectorAll(`[data-commit="${HEAD}"] span`)];
+    const pin = (name: string) => pins.find((s) => s.textContent === name)!.className;
+    expect(pin("sleeper")).toContain("text-faint");
+    expect(pin("apollo")).toContain("text-bad");
+    expect(pin("nas")).toContain("text-bad");
+  });
+
+  it("shows the failed apply of an off machine on its own view, the off note quiet", () => {
+    const { container } = renderInspector({ builds: [], hosts, selection: { kind: "machine", name: "apollo" } });
+    expect(screen.getByText("Last apply failed: switch broke").className).toContain("text-bad");
+    const off = [...container.querySelectorAll("div")].find((d) => d.textContent!.startsWith("Offline since") && d.children.length === 0)!;
+    expect(off.className).toContain("text-muted");
+  });
+});

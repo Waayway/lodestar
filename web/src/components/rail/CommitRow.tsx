@@ -6,7 +6,7 @@ import type { BuildView } from "@/bindings/BuildView";
 import type { HostView } from "@/bindings/HostView";
 import { MachineKindIcons } from "@/components/fleet/HostParts";
 import { Applied, Building, Failed, Idle, type Icon } from "@/icons";
-import { type BuildKind } from "@/lib/rail";
+import { type BuildKind, hostProblem } from "@/lib/rail";
 import { cn } from "@/lib/cn";
 import { shortRev } from "@/lib/format";
 import { ago } from "@/lib/time";
@@ -17,6 +17,11 @@ const GLYPH: Record<BuildKind, { icon: Icon; className: string; spin?: boolean }
   failed: { icon: Failed, className: "text-bad" },
   cached: { icon: Idle, className: "text-faint" },
 };
+
+function pinClass(h: HostView): string {
+  const tone = hostProblem(h)?.tone;
+  return tone === "bad" ? "text-bad font-semibold" : tone === "warn" ? "text-warn" : "text-faint";
+}
 
 export function CommitRow({
   build,
@@ -61,10 +66,7 @@ export function CommitRow({
             {pinned.map((h) => (
               <span
                 key={h.name}
-                className={cn(
-                  "inline-flex items-center gap-1 text-[11px]",
-                  h.online === "off" || h.last_apply?.state === "failed" ? "text-bad font-semibold" : "text-faint",
-                )}
+                className={cn("inline-flex items-center gap-1 text-[11px]", pinClass(h))}
               >
                 <MachineKindIcons host={h} />
                 {h.name}

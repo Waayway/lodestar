@@ -36,7 +36,9 @@ type Action =
   | { type: "snapshot"; data: Snapshot }
   | { type: "host"; data: HostView }
   | { type: "channels"; data: ChannelView[] }
-  | { type: "candidate"; data: string | null }
+  /** What `channels_updated` does not carry, from a fresh snapshot; `gone` names the hosts it
+   * no longer lists. */
+  | { type: "refetched"; data: Snapshot; gone: string[] }
   | { type: "services"; data: ServiceView[] };
 
 export function reduceSnapshot(s: Snapshot | null, a: Action): Snapshot | null {
@@ -50,15 +52,17 @@ export function reduceSnapshot(s: Snapshot | null, a: Action): Snapshot | null {
     }
     case "channels":
       return { ...s, channels: a.data };
-    case "candidate":
-      return { ...s, promote_candidate: a.data };
+    case "refetched":
+      return {
+        ...s,
+        repos: a.data.repos,
+        promote_candidate: a.data.promote_candidate,
+        hosts: s.hosts.filter((h) => !a.gone.includes(h.name)),
+      };
     case "services":
       return { ...s, services: a.data };
   }
 }
-
-const headsKey = (channels: ChannelView[]) =>
-  channels.map((c) => `${c.repo ?? ""}:${c.name}=${c.head ?? ""}`).join(" ");
 
 /** The apply whose log is open in the sheet, and what we hold of that log. */
 export type OpenLog = LogWatch & FetchState & { log: HeldLog | null; error: string | null };
@@ -156,8 +160,9 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   const [meRetryAt, setMeRetryAt] = useState<number | null>(null);
   const [publicServices, setPublicServices] = useState<PublicService[] | null>(null);
   const [updates, setUpdates] = useState<UpdatesView | null>(null);
-  const candidateSeq = useRef(0);
-  const heads = useRef("");
+  // Numbers the snapshot refetches, so an answer older than what is shown is dropped.
+  const refetchSeq = useRef(0);
+  const appliedSeq = useRef(0);
   const buildLogListeners = useRef(new Map<string, Set<(chunk: BuildLogChunk) => void>>());
   const buildProgressListeners = useRef(new Map<string, Set<(view: BuildProgressView) => void>>());
   const resyncListeners = useRef(new Set<() => void>());
@@ -375,28 +380,27 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
               refreshAudit();
               break;
             case "snapshot":
-              heads.current = headsKey(m.data.channels);
-              candidateSeq.current++; // a pending candidate answer is older than this
+              appliedSeq.current = ++refetchSeq.current; // pending answers are older than this
               dispatch({ type: "snapshot", data: m.data });
               loadAudit();
               break;
             case "channels_updated": {
               dispatch({ type: "channels", data: m.data });
               refreshAudit();
-              // The promote candidate isn't part of this message; it changes only with the
-              // heads. Only the newest request's answer counts, in case answers arrive swapped.
-              const key = headsKey(m.data);
-              if (key !== heads.current) {
-                heads.current = key;
-                const seq = ++candidateSeq.current;
-                client.getSnapshot().then(
-                  (s) => {
-                    if (seq === candidateSeq.current)
-                      dispatch({ type: "candidate", data: s.promote_candidate });
-                  },
-                  () => {},
-                );
-              }
+              // Repo state, the promote candidate and removed hosts aren't in this message, and
+              // can change while every head stays put (an eval failing or recovering, a promote
+              // to a channel without machines), so ask each time.
+              const seq = ++refetchSeq.current;
+              const before = snapRef.current?.hosts.map((h) => h.name) ?? [];
+              client.getSnapshot().then(
+                (next) => {
+                  if (seq < appliedSeq.current) return;
+                  appliedSeq.current = seq;
+                  const listed = new Set(next.hosts.map((h) => h.name));
+                  dispatch({ type: "refetched", data: next, gone: before.filter((name) => !listed.has(name)) });
+                },
+                () => {},
+              );
               break;
             }
             case "services_updated":

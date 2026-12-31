@@ -253,7 +253,7 @@ the rail with the machine list under it, and a selection's detail in place of bo
   view).
 - **CommitRow** `{ build: BuildView, kind: BuildKind, pinned, selected, now, onSelect }`: one
   commit — glyph (building/ok/failed/cached), short hash, subject, its pinned machines (loud
-  when offline or failed), age. Shared by the rail's own list and a machine's "missing commits"
+  when offline or failed), age. Shared by the rail's own list and a machine's "newer builds"
   list (`MachineDetail`).
 - **RepoAlert** `{ repo, named }`: for a repo whose state is not `ok`, a `warn` alert above the
   rail saying which machine list is shown, with the full error behind "Show the error"; the
@@ -276,8 +276,9 @@ the rail with the machine list under it, and a selection's detail in place of bo
   (store path, or a failed host's log behind `<details>`), then the machines pinned at that
   commit.
 - **MachineDetail** `{ repo, channel, host, builds, now }`: status (`RunningInfo`,
-  `BehindCount`, `OnlineState`, `LastApplyInfo`, `ActivationLine`), the exact commits it is
-  missing (`CommitRow`, not just a count), tracked versions (`VersionsCell`) and the one primary
+  `BehindCount`, `OnlineState`, `LastApplyInfo`, `ActivationLine`), the builds newer than what
+  it runs (`CommitRow`; build results, not git history, so with the running commit outside them
+  the heading gives both numbers), tracked versions (`VersionsCell`) and the one primary
   action (`HostActions`).
 
 ### `fleet/`

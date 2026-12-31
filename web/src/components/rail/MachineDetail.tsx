@@ -1,5 +1,5 @@
-// The inspector's machine view: status, what it runs, the exact commits it's missing (the
-// rail's own commit-row component, reused per DIRECTION.md), last apply and tracked versions,
+// The inspector's machine view: status, what it runs, the builds newer than that (the rail's
+// own commit-row component, reused per DIRECTION.md), last apply and tracked versions,
 // and the one primary action — all from parts `fleet/HostParts` already builds and tests.
 import type { ComponentChildren } from "preact";
 import type { BuildView } from "@/bindings/BuildView";
@@ -16,8 +16,8 @@ import { OnlineState } from "@/components/fleet/OnlineState";
 import { VersionsCell } from "@/components/fleet/VersionsCell";
 import { CommitRow } from "@/components/rail/CommitRow";
 import { useUpdates } from "@/connection/hooks";
-import { locationLabel, osLabel, roleLabel } from "@/lib/format";
-import { buildKind, missingCommits } from "@/lib/rail";
+import { count, locationLabel, osLabel, roleLabel } from "@/lib/format";
+import { buildKind, newerBuilds } from "@/lib/rail";
 import { goToFleet } from "@/lib/railRoute";
 import { ago } from "@/lib/time";
 
@@ -37,7 +37,7 @@ export function MachineDetail({
 }) {
   const software = useUpdates()?.software ?? [];
   if (host === null) return <p className="text-muted text-[13px]">Machine not found.</p>;
-  const missing = host.behind !== null && host.behind > 0 ? missingCommits(builds, repo, host.behind) : [];
+  const newer = newerBuilds(builds, repo, host);
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -75,13 +75,14 @@ export function MachineDetail({
           <ActivationLine host={host} now={now} />
         </Field>
       </dl>
-      {missing.length > 0 && (
+      {newer.builds.length > 0 && (
         <div>
           <h2 className="text-muted mt-0 mb-2 text-[12px] font-semibold">
-            Missing {missing.length} commit{missing.length === 1 ? "" : "s"}
+            {count(newer.builds.length, "newer build")}
+            {!newer.reachesRunning && ` shown, ${count(host.behind!, "commit")} behind`}
           </h2>
           <div className="border-line rounded-md border">
-            {missing.map((b) => (
+            {newer.builds.map((b) => (
               <CommitRow
                 key={b.commit}
                 build={b}

@@ -125,9 +125,19 @@ export function buildKind(b: BuildView, repo: string, channel: string): BuildKin
   return "cached";
 }
 
-/** The commits a host is missing: the newest `behind` rows of its repo's history — inside the
- * visible window only (see `orphanHosts`'s note: a host further behind than the window just
- * gets every row this history has, not an invented count). */
-export function missingCommits(builds: BuildView[], repo: string, behind: number): BuildView[] {
-  return repoBuilds(builds, repo).slice(0, Math.max(0, behind));
+/** The builds above the one a host runs, inside the visible window. Not the commits it is
+ * missing: the rows are build results in the order written, not git history. `reachesRunning`
+ * is false when the running commit has no row, so there may be more than are shown. Never more
+ * than `behind`, and none for a host whose commit or distance is unknown. */
+export function newerBuilds(
+  builds: BuildView[],
+  repo: string,
+  host: Pick<HostView, "running" | "behind">,
+): { builds: BuildView[]; reachesRunning: boolean } {
+  const { running, behind } = host;
+  if (running === null || running === "unknown" || behind === null || behind <= 0)
+    return { builds: [], reachesRunning: false };
+  const rows = repoBuilds(builds, repo);
+  const at = rows.findIndex((b) => b.commit === stripDirty(running));
+  return { builds: rows.slice(0, at < 0 ? behind : Math.min(at, behind)), reachesRunning: at >= 0 };
 }

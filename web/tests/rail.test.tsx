@@ -8,7 +8,7 @@ import type { BuildView } from "@/bindings/BuildView";
 import type { ChannelView } from "@/bindings/ChannelView";
 import { InspectorPane } from "@/components/rail/InspectorPane";
 import { RailPane } from "@/components/rail/RailPane";
-import { buildKind, defaultChannelOfRepo, hostsAt, missingCommits, orphanHosts } from "@/lib/rail";
+import { buildKind, defaultChannelOfRepo, hostsAt, newerBuilds, orphanHosts } from "@/lib/rail";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { fleetHash, parseFleetRoute } from "@/lib/railRoute";
 import { shortRev } from "@/lib/format";
@@ -176,7 +176,7 @@ describe("the inspector's selection", () => {
     expect(back.getAttribute("href")).toBe(fleetHash("default", "stable"));
   });
 
-  it("shows the machine's detail, with its missing commits, when a machine is selected", () => {
+  it("shows the machine's detail, with the newer builds, when a machine is selected", () => {
     const behind = host({ name: "nas", behind: 1 });
     const { container } = renderInspector({
       builds: [build({ commit: HEAD, subject: "feat: newest" })],
@@ -184,7 +184,7 @@ describe("the inspector's selection", () => {
       selection: { kind: "machine", name: "nas" },
     });
     expect(container.querySelector("h1")!.textContent).toContain("nas");
-    expect(screen.getByText("Missing 1 commit")).toBeTruthy();
+    expect(screen.getByText("1 newer build shown, 1 commit behind")).toBeTruthy();
     expect(container.textContent).toContain("feat: newest");
   });
 });
@@ -222,10 +222,36 @@ describe("lib/rail helpers", () => {
     expect(hostsAt([dirty], HEAD)).toEqual([dirty]);
   });
 
-  it("missingCommits: the newest `behind` rows of the repo's history", () => {
-    const builds = [build({ commit: HEAD }), build({ commit: PREV }), build({ commit: OLDER })];
-    expect(missingCommits(builds, "default", 2).map((b) => b.commit)).toEqual([HEAD, PREV]);
-    expect(missingCommits(builds, "default", 0)).toEqual([]);
+  // The rows of the live fleet the audit reported: `runs` is the running commit's position
+  // among the repo's build rows (1-based), 0 for outside them.
+  const rows = Array.from({ length: 11 }, (_, i) => build({ commit: `${i + 1}`.padStart(40, "0") }));
+  for (const [name, behind, runs, shown] of [
+    ["iris", 8, 4, 3],
+    ["prod", 2, 2, 1],
+    ["hestia", 20, 10, 9],
+    ["cache", 82, 0, 11],
+  ] as const) {
+    it(`newerBuilds: ${name}, ${behind} behind, lists ${shown}`, () => {
+      const running = runs === 0 ? OLDER : `${rows[runs - 1].commit}-dirty`;
+      const newer = newerBuilds(rows, "default", { running, behind });
+      expect(newer.builds).toEqual(rows.slice(0, shown));
+      expect(newer.reachesRunning).toBe(runs !== 0);
+    });
+  }
+
+  it("newerBuilds: nothing for an up to date or unknown machine", () => {
+    expect(newerBuilds(rows, "default", { running: OLDER, behind: 0 }).builds).toEqual([]);
+    expect(newerBuilds(rows, "default", { running: OLDER, behind: null }).builds).toEqual([]);
+    expect(newerBuilds(rows, "default", { running: "unknown", behind: 3 }).builds).toEqual([]);
+  });
+
+  it("says how many newer builds are shown and how far behind the machine is", () => {
+    renderInspector({
+      builds: rows,
+      hosts: [host({ name: "cache", running: OLDER, behind: 82 })],
+      selection: { kind: "machine", name: "cache" },
+    });
+    expect(screen.getByText("11 newer builds shown, 82 commits behind")).toBeTruthy();
   });
 
   it("defaultChannelOfRepo: the promote target when it is one of the repo's channels, else the first", () => {

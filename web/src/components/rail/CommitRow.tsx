@@ -1,6 +1,6 @@
 // One row of the rail's commit history: a build-state glyph, the short hash, the subject, the
 // machines pinned under it (never decorated, just their kind icons and name), and its age.
-// Shared by the rail's own list and a machine's "missing commits" list (DIRECTION.md: "the
+// Shared by the rail's own list and a machine's "newer builds" list (DIRECTION.md: "the
 // machine detail... reusing the commit-row component").
 import type { BuildView } from "@/bindings/BuildView";
 import type { HostView } from "@/bindings/HostView";

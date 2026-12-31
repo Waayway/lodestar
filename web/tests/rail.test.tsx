@@ -93,7 +93,6 @@ function renderInspector({
         builds={builds}
         selection={selection}
         now={NOW}
-        hidden={false}
       />,
     ),
   );
@@ -247,7 +246,7 @@ describe("a building commit of a named repo", () => {
           <RailPane repo={repo} channel="unstable" channels={[unstable]} channelView={unstable} builds={[b]}
             hosts={[]} pair={null} candidate={null} selection={{ kind: "none" }} now={NOW} hidden={false} />
           <InspectorPane repo={repo} channel="unstable" pair={null} hosts={[]} builds={[b]}
-            selection={{ kind: "commit", commit: HEAD }} now={NOW} hidden={false} />
+            selection={{ kind: "commit", commit: HEAD }} now={NOW} />
         </>,
       ),
     );
@@ -268,5 +267,37 @@ describe("a building commit of a named repo", () => {
     expect(container.querySelector(`[data-commit="${HEAD}"]`)!.getAttribute("data-build")).toBe("cached");
     expect(screen.queryByText("building…")).toBeNull();
     expect(screen.getByText(/not built directly/)).toBeTruthy();
+  });
+});
+
+describe("the way to a machine", () => {
+  const hosts = [host({ name: "cache", channel: "stable", behind: 82 }), host({ name: "router", channel: "unstable" })];
+  const hrefs = (root: Element, layout: string, name: string) =>
+    root.querySelector(`[data-layout="${layout}"] [data-host="${name}"] a`)?.getAttribute("href");
+
+  it("links every machine's name in the table and in the cards", () => {
+    const { container } = renderInspector({ builds: [], hosts });
+    for (const layout of ["table", "cards"]) {
+      expect(hrefs(container, layout, "cache")).toBe(fleetHash("default", "stable", { kind: "machine", name: "cache" }));
+      expect(hrefs(container, layout, "router")).toBe(fleetHash("default", "unstable", { kind: "machine", name: "router" }));
+    }
+  });
+
+  it("keeps the machine list on a phone when nothing is selected", () => {
+    const { container } = renderInspector({ builds: [], hosts });
+    for (let el = container.querySelector('[data-layout="cards"]'); el !== null; el = el.parentElement)
+      expect(el.className).not.toContain("max-[900px]:hidden");
+  });
+
+  it("brings an opened machine into view on a narrow screen", () => {
+    const scrolled = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrolled;
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    renderInspector({ builds: [], hosts });
+    expect(scrolled).not.toHaveBeenCalled();
+    cleanup();
+    renderInspector({ builds: [], hosts, selection: { kind: "machine", name: "cache" } });
+    expect(scrolled).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
   });
 });

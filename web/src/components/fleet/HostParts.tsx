@@ -25,6 +25,7 @@ import {
   shortRev,
   stripDirty,
 } from "@/lib/format";
+import { fleetHash } from "@/lib/railRoute";
 import { ago, durationLabel } from "@/lib/time";
 import { hostStatusStyle, hostStyle, toneStripe } from "@/lib/tones";
 
@@ -61,14 +62,19 @@ export function Sub({ className, children }: { className?: string; children: Com
   return <div className={cn("text-muted mt-[3px] text-xs", className)}>{children}</div>;
 }
 
-/** The machine-kind cluster, the name (never broken) and its channel. */
+/** The machine-kind cluster, the name (never broken, a link to the machine) and its channel. */
 export function MachineIdentity({ host: h, channelRole }: { host: HostView; channelRole: ChannelRole }) {
   return (
     <div className="flex items-center gap-2">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <MachineKindIcons host={h} />
-          <span className="font-bold whitespace-nowrap">{h.name}</span>
+          <a
+            href={fleetHash(h.repo ?? "default", h.channel, { kind: "machine", name: h.name })}
+            className="text-fg hover:text-accent font-bold whitespace-nowrap"
+          >
+            {h.name}
+          </a>
           <ChannelPill name={h.channel} role={channelRole} className="px-1.5 py-px text-[10px]" />
         </div>
       </div>

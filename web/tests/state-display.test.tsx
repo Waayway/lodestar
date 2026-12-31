@@ -313,7 +313,7 @@ describe("Machines layout", () => {
     const { container } = renderTable();
     for (const scope of [container.querySelector("table")!, container.querySelector("[data-layout=cards]")!]) {
       const row = scope.querySelector("[data-host=nixos-manager]")!;
-      const name = [...row.querySelectorAll("span")].find((s) => s.textContent === "nixos-manager")!;
+      const name = [...row.querySelectorAll("a")].find((a) => a.textContent === "nixos-manager")!;
       expect(name.className).toContain("whitespace-nowrap");
       expect(row.querySelector("[data-role=stable]")!.textContent).toBe("stable");
     }

@@ -1,7 +1,8 @@
 // The right pane: nothing selected shows the channel's own machine table (the existing
 // Machines section, grouping and all); a commit or a machine selected shows its detail, with a
-// back link to the channel (needed on mobile, where this pane only mounts once something is
-// selected — see DashboardPage's two-pane breakpoint).
+// back link to the channel. Below 900 px the two panes stack: the machines sit under the rail,
+// and a selection takes the rail's place.
+import { useEffect, useRef } from "preact/hooks";
 import type { BuildView } from "@/bindings/BuildView";
 import type { HostView } from "@/bindings/HostView";
 import type { PromoteChannels } from "@/bindings/PromoteChannels";
@@ -15,7 +16,6 @@ import { Machines } from "@/icons";
 import { count } from "@/lib/format";
 import { useGroupMode } from "@/lib/groupMode";
 import { fleetHash, type Selection } from "@/lib/railRoute";
-import { cn } from "@/lib/cn";
 
 export function InspectorPane({
   repo,
@@ -25,7 +25,6 @@ export function InspectorPane({
   builds,
   selection,
   now,
-  hidden,
 }: {
   repo: string;
   channel: string;
@@ -36,7 +35,6 @@ export function InspectorPane({
   builds: BuildView[];
   selection: Selection;
   now: number;
-  hidden: boolean;
 }) {
   const group = useGroupMode();
   // The Machines table stays repo-wide (every channel's hosts together, as it always has
@@ -44,8 +42,14 @@ export function InspectorPane({
   // `behind` means "behind its own channel's head" and a host on another channel isn't behind
   // the one this button applies.
   const channelHosts = hosts.filter((h) => h.channel === channel);
+  // Stacked, the detail opens where the list was scrolled to: bring its top into view.
+  const root = useRef<HTMLDivElement>(null);
+  const selected = selection.kind === "commit" ? selection.commit : selection.kind === "machine" ? selection.name : null;
+  useEffect(() => {
+    if (selected !== null && window.matchMedia?.("(width < 900px)").matches) root.current?.scrollIntoView();
+  }, [selected]);
   return (
-    <div className={cn("min-w-0 flex-1", hidden && "max-[899px]:hidden")}>
+    <div ref={root} className="min-w-0 flex-1">
       {selection.kind !== "none" && (
         <a
           href={fleetHash(repo, channel)}
@@ -56,7 +60,7 @@ export function InspectorPane({
       )}
       {selection.kind === "none" && (
         <>
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-2 max-[900px]:hidden">
             <div className="min-w-0">
               <h1 className="m-0 truncate text-[15px] font-semibold">
                 {repo === "default" ? channel : `${repo} / ${channel}`}

@@ -241,8 +241,8 @@ The fleet view itself (`DashboardPage`): the commit rail (left) and its inspecto
 one selected (repo, channel) at a time — "the commit is the unit" (`DIRECTION.md`). Data comes
 from the existing `/api/builds/recent` (`useRecentBuilds`) and the snapshot; no new endpoint.
 Selection lives in the URL hash (`lib/railRoute`), so a commit or machine is linkable and
-back-able; below 900 px the two panes become a list → detail stack (CSS only, same breakpoint
-`HostTable` already uses).
+back-able; below 900 px the panes stack (CSS only, same breakpoint `HostTable` already uses):
+the rail with the machine list under it, and a selection's detail in place of both.
 
 - **RailPane** `{ repo, channel, channels, channelView, builds, hosts, pair, candidate,
   selection, now, hidden }`: the channel switch (`ChannelSwitcher`), the head commit and its
@@ -260,12 +260,13 @@ back-able; below 900 px the two panes become a list → detail stack (CSS only, 
 - **ChannelApplyPrimary** `{ channel, repo?, hosts }`: the one filled primary on the fleet
   screen, "Apply newest · N behind" (`applyChannel`). Rendered once in the inspector's header
   and a second, small copy in the rail head that only shows below 900 px, so the button stays
-  reachable when the inspector itself does not mount (nothing selected, mobile).
-- **InspectorPane** `{ repo, channel, pair, hosts, builds, selection, now, hidden }`: nothing
+  reachable above the commit list when the inspector's header is hidden (below 900 px).
+- **InspectorPane** `{ repo, channel, pair, hosts, builds, selection, now }`: nothing
   selected shows the channel's Machines section (`GroupToggle` + `HostTable`, repo-wide — every
   channel's hosts together, as the table always has); a commit selected shows `CommitDetail`; a
-  machine selected shows `MachineDetail`; either carries a "← back to …" link (load-bearing on
-  mobile, where this pane only mounts once something is selected).
+  machine selected shows `MachineDetail`; either carries a "← back to …" link (load-bearing below
+  900 px, where the detail takes the rail's place). There the header (title, count, apply) is
+  hidden, since the rail head carries it, and an opened detail is scrolled into view.
 - **CommitDetail** `{ repo, channel, commit, build, hosts, now }`: a live build (`PhaseStepper`,
   `HostStateChips`, `StuckWarning`, `BuildLogPanel` behind "Show live log" — reused from
   `builds/`, not reimplemented) for the commit building now, else each host's recorded result
@@ -326,7 +327,7 @@ inspector's machine table, not a sentence.
   the actions full width at the bottom; the same state stripe.
 - **HostParts** (`fleet/HostParts.tsx`): the pieces both layouts are built from, so they
   can't drift apart: `MachineIdentity` (the `MachineKindIcons` cluster, then the name, never
-  broken, with its `ChannelPill` beside it), `MachineKindIcons` (role/location/darwin-apple
+  broken and a link to the machine, with its `ChannelPill` beside it), `MachineKindIcons` (role/location/darwin-apple
   per `ICONS_ADDENDUM.md`, always `text-faint`), `HostStatus`, `RunningInfo`, `LastApplyInfo`,
   `ActivationLine`, `HostActions` (`wide` for cards; holds the "Sending" state) and
   `hostStripe`.
@@ -394,8 +395,8 @@ hands it `{ disabled, title }` from `useActPermission()`.
   inspector, the updates card (only when software is tracked), Audit. The apply log opens as a
   sheet from the right. A tab bar (Fleet, Builds, Services) sits under the header.
 - Rail + inspector: side by side from 900 px (rail a fixed ~380 px, inspector flexes); below
-  that, whichever one the current selection calls for fills the screen, with a back link out of
-  the inspector.
+  that, the rail with the machines under it, or the selected commit or machine with a back
+  link.
 - The inspector's own Machines table: a four-column table from 900 px with no minimum width, a
   list of stacked cards below. Neither the page nor the table scrolls sideways at any width.
 

@@ -60,7 +60,7 @@ export function RailPane({
     <div
       className={cn(
         "border-line bg-panel flex min-w-0 flex-col overflow-hidden rounded-md border md:w-[380px] md:shrink-0",
-        hidden && "max-[899px]:hidden",
+        hidden && "max-[900px]:hidden",
       )}
     >
       <ChannelSwitcher channels={channels} active={channel} repo={repo} />

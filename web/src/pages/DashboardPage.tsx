@@ -96,7 +96,6 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
           builds={repoBuildsList}
           selection={route.selection}
           now={now}
-          hidden={route.selection.kind === "none"}
         />
       </div>
     </div>

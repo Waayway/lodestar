@@ -2,13 +2,14 @@
 // The rail + inspector (design "Rail"): commit rows render with their build state, subject and
 // age; machines pin under the commit they run, loud when failed or offline; selecting a commit
 // or a machine drives the inspector, and the route carries the selection.
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuildView } from "@/bindings/BuildView";
 import type { ChannelView } from "@/bindings/ChannelView";
 import { InspectorPane } from "@/components/rail/InspectorPane";
 import { RailPane } from "@/components/rail/RailPane";
 import { buildKind, defaultChannelOfRepo, hostsAt, missingCommits, orphanHosts } from "@/lib/rail";
+import { DashboardPage } from "@/pages/DashboardPage";
 import { fleetHash, parseFleetRoute } from "@/lib/railRoute";
 import { shortRev } from "@/lib/format";
 import { fakeActions, host, NOW, withActions } from "./helpers";
@@ -206,10 +207,19 @@ describe("lib/rail helpers", () => {
     expect(hostsAt([a, b], HEAD)).toEqual([a]);
   });
 
-  it("orphanHosts: hosts whose running commit is outside the visible builds", () => {
+  it("orphanHosts: hosts behind, running a commit outside the visible builds", () => {
     const inWindow = host({ name: "a", running: HEAD });
-    const outside = host({ name: "b", running: OLDER });
-    expect(orphanHosts([inWindow, outside], "default", [build({ commit: HEAD })]).map((h) => h.name)).toEqual(["b"]);
+    const outside = host({ name: "atlas", running: OLDER, behind: 27 });
+    const unknown = host({ name: "hephaestus", running: "unknown", behind: 3 });
+    const noDistance = host({ name: "hermes", running: PREV, behind: null });
+    const dirty = host({ name: "dirty", running: `${HEAD}-dirty`, behind: 1 });
+    const hosts = [inWindow, outside, unknown, noDistance, dirty];
+    expect(orphanHosts(hosts, "default", [build({ commit: HEAD })]).map((h) => h.name)).toEqual(["atlas"]);
+  });
+
+  it("hostsAt: pins a dirty machine under its commit", () => {
+    const dirty = host({ name: "atlas", running: `${HEAD}-dirty` });
+    expect(hostsAt([dirty], HEAD)).toEqual([dirty]);
   });
 
   it("missingCommits: the newest `behind` rows of the repo's history", () => {
@@ -300,4 +310,37 @@ describe("the way to a machine", () => {
     expect(scrolled).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
   });
+});
+
+describe("the fleet page without a build history", () => {
+  const snapshot = {
+    hosts: [host({ name: "cache", channel: "stable", running: OLDER, behind: 4 })],
+    channels: [channel("stable", HEAD)],
+    repos: [],
+    promote_candidate: null,
+    promote: null,
+    viewer: "alice",
+    demo: false,
+    services: [],
+  };
+  const show = async (respond: () => Promise<Response>) => {
+    vi.stubGlobal("fetch", vi.fn(respond));
+    const r = render(withActions(fakeActions(), <DashboardPage />, { snapshot }));
+    await act(() => new Promise<void>((done) => setTimeout(done, 10)));
+    return r;
+  };
+  const claims = /No build history yet|older than this history|not found|not in the mirror/;
+  afterEach(() => vi.unstubAllGlobals());
+
+  for (const [name, respond, note] of [
+    ["is loading", () => new Promise<Response>(() => {}), "Loading build history"],
+    ["failed", () => Promise.resolve(new Response('{"error":"boom"}', { status: 500 })), "Can't load the build history, retrying: boom"],
+  ] as const) {
+    it(`says it ${name}, in the rail and for a linked commit`, async () => {
+      location.hash = fleetHash("default", "stable", { kind: "commit", commit: PREV });
+      const { container } = await show(respond);
+      expect(screen.getAllByText(note)).toHaveLength(2);
+      expect(container.textContent).not.toMatch(claims);
+    });
+  }
 });

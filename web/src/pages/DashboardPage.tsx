@@ -32,7 +32,10 @@ import { useNow } from "@/lib/time";
  * old Channels/Machines sections; Audit and tracked software stay below, unscoped to a channel.
  */
 export function DashboardPage() {
-  const { view: builds } = useRecentBuilds();
+  const { view: builds, error } = useRecentBuilds();
+  // Said instead of the history until it is there: an empty list would read as "no builds".
+  const historyNote =
+    builds !== null ? null : error === null ? "Loading build history" : `Can't load the build history, retrying: ${error}`;
   const audit = useAudit();
   const updates = useUpdates();
   const now = useNow(15_000);
@@ -40,7 +43,7 @@ export function DashboardPage() {
     <PageShell route="fleet" loading="Loading machines" after={<ApplyLogSheet now={now} />}>
       {(snap) => (
         <>
-          <FleetRail snap={snap} builds={builds?.builds ?? []} now={now} />
+          <FleetRail snap={snap} builds={builds?.builds ?? []} historyNote={historyNote} now={now} />
           {updates !== null && updates.software.length > 0 && <UpdatesCard updates={updates} now={now} />}
           <Section title="Audit" icon={Audit}>
             <AuditList events={audit} now={now} />
@@ -53,7 +56,17 @@ export function DashboardPage() {
 
 /** Resolves which (repo, channel) the route names (falling back to the snapshot's default) and
  * renders the rail + inspector for it, with a repo switcher above when there is more than one. */
-function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[]; now: number }) {
+function FleetRail({
+  snap,
+  builds,
+  historyNote,
+  now,
+}: {
+  snap: Snapshot;
+  builds: BuildView[];
+  historyNote: string | null;
+  now: number;
+}) {
   const route = useFleetRoute();
   const repos = repoNames(snap);
   const fallback = defaultRepoChannel(snap);
@@ -93,6 +106,7 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
           channels={channels}
           channelView={channelView}
           builds={repoBuildsList}
+          historyNote={historyNote}
           hosts={hosts}
           pair={repoView.promote}
           candidate={repoView.promote_candidate}
@@ -106,6 +120,7 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
           pair={repoView.promote}
           hosts={hosts}
           builds={repoBuildsList}
+          historyNote={historyNote}
           selection={route.selection}
           now={now}
         />

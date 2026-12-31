@@ -7,6 +7,7 @@ import type { ChannelView } from "@/bindings/ChannelView";
 import type { HostView } from "@/bindings/HostView";
 import type { RepoView } from "@/bindings/RepoView";
 import type { Snapshot } from "@/bindings/Snapshot";
+import { stripDirty } from "@/lib/format";
 
 export type RepoChannel = { repo: string; channel: string };
 
@@ -84,15 +85,18 @@ export function repoHosts(hosts: HostView[], repo: string): HostView[] {
 /** The hosts (of any channel in the repo) that run exactly this commit — a commit's pins are
  * repo-wide, not channel-scoped, since the repo's hosts all share the one commit log. */
 export function hostsAt(hosts: HostView[], commit: string): HostView[] {
-  return hosts.filter((h) => h.running === commit);
+  return hosts.filter((h) => h.running !== null && stripDirty(h.running) === commit);
 }
 
-/** Hosts whose running commit falls outside the visible `builds` window — named, not invented
- * (brief's "reality check": a host 31 commits behind a 20-row window still shows its behind
- * count; the rail does not try to draw commits older than `/api/builds/recent` returned). */
+/** Hosts running a commit older than the visible `builds` window — named, not invented (brief's
+ * "reality check": a host 31 commits behind a 20-row window still shows its behind count; the
+ * rail does not try to draw commits older than `/api/builds/recent` returned). Only a host the
+ * server says is behind: an unknown commit or distance says nothing about age. */
 export function orphanHosts(hosts: HostView[], repo: string, builds: BuildView[]): HostView[] {
   const shown = new Set(builds.map((b) => b.commit));
-  return repoHosts(hosts, repo).filter((h) => h.running !== null && !shown.has(h.running));
+  return repoHosts(hosts, repo).filter(
+    (h) => h.running !== null && h.running !== "unknown" && (h.behind ?? 0) > 0 && !shown.has(stripDirty(h.running)),
+  );
 }
 
 export type BuildKind = "building" | "ok" | "failed" | "cached";

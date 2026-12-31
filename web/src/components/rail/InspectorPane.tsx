@@ -23,6 +23,7 @@ export function InspectorPane({
   pair,
   hosts,
   builds,
+  historyNote = null,
   selection,
   now,
 }: {
@@ -33,6 +34,7 @@ export function InspectorPane({
   hosts: HostView[];
   /** The repo's recent build history, newest first, already filtered to `repo`. */
   builds: BuildView[];
+  historyNote?: string | null;
   selection: Selection;
   now: number;
 }) {
@@ -80,6 +82,7 @@ export function InspectorPane({
           channel={channel}
           commit={selection.commit}
           build={builds.find((b) => b.commit === selection.commit) ?? null}
+          historyNote={historyNote}
           hosts={hosts}
           now={now}
         />

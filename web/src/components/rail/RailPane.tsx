@@ -24,6 +24,7 @@ export function RailPane({
   channels,
   channelView,
   builds,
+  historyNote = null,
   hosts,
   pair,
   candidate,
@@ -38,6 +39,8 @@ export function RailPane({
   channelView: ChannelView | null;
   /** This repo's recent build history, newest first. */
   builds: BuildView[];
+  /** Why there is no history to show (loading, or it failed); null once it has arrived. */
+  historyNote?: string | null;
   /** This repo's hosts (any of its channels: a commit's pins are repo-wide). */
   hosts: HostView[];
   pair: PromoteChannels | null;
@@ -50,7 +53,7 @@ export function RailPane({
   const building = headBuild !== null && isBuildingFor(headBuild, repo, channel);
   const progress = useBuildProgress(building ? headBuild!.commit : null);
   const problems = hosts.filter((h) => h.last_apply?.state === "failed" || h.online === "off");
-  const orphans = orphanHosts(hosts, repo, builds);
+  const orphans = builds.length === 0 ? [] : orphanHosts(hosts, repo, builds);
   const repoArg = repo === "default" ? undefined : repo;
   // `behind` means "behind its own channel's head", so the mobile apply button's count stays
   // scoped to this channel's own hosts even though `hosts` (pins, problems) is repo-wide.
@@ -112,7 +115,7 @@ export function RailPane({
           </p>
         )}
         {builds.length === 0 ? (
-          <p className="text-muted px-3 py-8 text-center text-[12.5px]">No build history yet.</p>
+          <p className="text-muted px-3 py-8 text-center text-[12.5px] break-words">{historyNote ?? "No build history yet."}</p>
         ) : (
           builds.map((b) => (
             <CommitRow

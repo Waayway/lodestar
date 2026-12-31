@@ -1070,6 +1070,8 @@ async fn rebuild_channel_repo_flag() {
     let command = rebuild_channel_repo("unstable", Some("workstations"));
     let (code, out) = go(&client, command).await;
     assert_eq!(code, 0, "{out}");
+    // The server skips machines already on the head, so it may apply none.
+    assert!(out.contains("nothing to apply"), "{out}");
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
     assert_eq!(

@@ -19,8 +19,8 @@ pub(super) async fn apply_host(
     Path(name): Path<String>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let host = find_host(&state, &name)?;
-    let (commit, ids) = request_applies(&state, &actor, &[&host], &host.channel).await?;
-    let apply_id = &ids[0];
+    let (commit, applies) = request_applies(&state, &actor, &[&host], &host.channel, false).await?;
+    let apply_id = &applies[0].1;
     let agent_status = send_apply(&state, &host, apply_id, &commit).await;
     Ok((
         StatusCode::ACCEPTED,

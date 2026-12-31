@@ -141,6 +141,12 @@ pub(super) async fn rebuild(
             let apply_ids = response["apply_ids"]
                 .as_object()
                 .context("response has no apply_ids")?;
+            if apply_ids.is_empty() {
+                writeln!(
+                    out,
+                    "nothing to apply: every machine on {channel} is up to date"
+                )?;
+            }
             for (host, id) in apply_ids {
                 let agent_status = response["agent_status"][host].as_str().unwrap_or("?");
                 writeln!(

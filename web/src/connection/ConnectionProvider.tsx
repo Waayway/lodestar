@@ -75,8 +75,9 @@ const AUDIT_DEBOUNCE_MS = 1000;
 export type Actions = {
   /** Sends "apply newest" to one host; toasts the outcome. */
   applyHost: (host: string) => Promise<void>;
-  /** Sends "apply newest" to every host on a channel; toasts the outcome. */
-  applyChannel: (channel: string, repo?: string) => Promise<void>;
+  /** Sends "apply newest" to a channel's machines that are not up to date (to `hosts` only,
+   * when given); toasts the outcome. */
+  applyChannel: (channel: string, repo?: string, hosts?: string[]) => Promise<void>;
   /**
    * Promotes `commit` along `pair`. `repo` names the route when several repos exist (its own
    * card posts to its own repo's route); without it, the old unscoped route. True when it was
@@ -443,16 +444,17 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
           fail(`Apply on ${host} failed`, e);
         }
       },
-      async applyChannel(channel, repo) {
+      async applyChannel(channel, repo, hosts) {
         try {
-          const r = await client.applyChannel(channel, repo);
+          const r = await client.applyChannel(channel, repo, hosts);
           const notes = Object.entries(r.agent_status)
             .map(([host, s]) => agentStatusText(host, s))
             .filter((n): n is string => n !== null);
           const started = Object.values(r.agent_status).filter((s) => s === "202").length;
           const total = Object.keys(r.apply_ids).length;
           const summary = `Apply started on ${started} of ${total} ${total === 1 ? "machine" : "machines"} on ${channel}`;
-          if (notes.length > 0)
+          if (total === 0) toast.success(`Nothing to apply: ${channel} is up to date`);
+          else if (notes.length > 0)
             toast.warning(summary, {
               description: (
                 <ul className="flex flex-col gap-1">

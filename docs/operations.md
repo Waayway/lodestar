@@ -225,7 +225,7 @@ on another site from reaching the dashboard by pointing its own DNS name at the 
 lodestar status                          # host, os, channel, online, running, behind, last apply
 lodestar rebuild desktop --wait          # force rebuild: re-apply the channel head even if the host
                                          # already runs it; exit 0 only if it ended ok
-lodestar rebuild --channel stable --wait [--timeout 900]
+lodestar rebuild --channel stable --wait [--timeout 900]   # the channel's machines not on its head yet
 lodestar log desktop [APPLY_ID]          # default: the host's last apply
 lodestar promote [--yes]                 # shows the candidate; --yes moves the target channel
 lodestar updates [run [--wait]]          # tracked software; run the updater now

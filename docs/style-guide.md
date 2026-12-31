@@ -262,7 +262,9 @@ the rail with the machine list under it, and a selection's detail in place of bo
 - **ChannelSwitcher** `{ channels, active, repo }`: a tab per channel in the repo; hidden with
   only one.
 - **ChannelApplyPrimary** `{ channel, repo?, hosts }`: the one filled primary on the fleet
-  screen, "Apply newest · N behind" (`applyChannel`). Rendered once in the inspector's header
+  screen, "Apply newest · N machines" counting the channel's machines that are not 0 behind
+  ("All up to date", disabled, when there are none). It opens a confirmation listing them and
+  sends exactly those names (`applyChannel`). Rendered once in the inspector's header
   and a second, small copy in the rail head that only shows below 900 px, so the button stays
   reachable above the commit list when the inspector's header is hidden (below 900 px).
 - **InspectorPane** `{ repo, channel, pair, hosts, builds, selection, now }`: nothing

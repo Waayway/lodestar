@@ -2021,3 +2021,92 @@ async fn audit_details_are_pinned() {
         json!({"commit": head, "channel": "main", "repo": "default", "failed_hosts": ["H1"]})
     );
 }
+
+/// Stores the status an agent reporting `running` would have left.
+async fn report_running(state: &AppState, host: &str, running: &str) {
+    let status = serde_json::from_value(json!({
+        "host": host,
+        "os": "nixos",
+        "agent_version": "0.1.0",
+        "running": running,
+        "checkout": {
+            "branch": null, "head": null, "dirty": false, "untracked": 0,
+            "ahead": null, "last_fetch_at": null,
+        },
+        "apply": null,
+    }))
+    .unwrap();
+    db::save_status(&state.db, host, &status, 0).await.unwrap();
+}
+
+async fn applied_names(http: &reqwest::Client, url: &str, body: Option<Value>) -> Vec<String> {
+    let mut request = http.post(url);
+    if let Some(body) = body {
+        request = request.json(&body);
+    }
+    let response = request.send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let body: Value = response.json().await.unwrap();
+    let mut names: Vec<String> = body["apply_ids"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn channel_apply_skips_machines_up_to_date_and_keeps_to_the_named_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin::new(dir.path());
+    let old = origin.commit("one", "main");
+    let head = origin.commit("two", "main");
+    let fake = Shared::default();
+    let agent = fake_agent(fake.clone()).await;
+    let hosts = ["behind", "current", "dirty", "unseen", "foreign"]
+        .map(|name| host(name, "main"))
+        .to_vec();
+    let environment = env(dir, origin.bare.to_str().unwrap(), agent, hosts).await;
+    report_running(&environment.state, "behind", &old).await;
+    report_running(&environment.state, "current", &head).await;
+    report_running(&environment.state, "dirty", &format!("{head}-dirty")).await;
+    report_running(&environment.state, "foreign", &"f".repeat(40)).await;
+    let http = dashboard_client();
+    let url = format!("{}/api/channels/main/apply", environment.base);
+
+    // Only the machines the caller listed, and of those only the ones not up to date.
+    let named = json!({ "hosts": ["Behind", "current", "nobody"] });
+    assert_eq!(applied_names(&http, &url, Some(named)).await, ["behind"]);
+    assert_eq!(fake.lock().unwrap().applied.len(), 1);
+
+    // An empty list names nothing.
+    let none = json!({ "hosts": [] });
+    assert!(applied_names(&http, &url, Some(none)).await.is_empty());
+
+    // Without a list (the CLI sends `{}`), every machine of the channel that is not on its head.
+    for body in [None, Some(json!({}))] {
+        assert_eq!(
+            applied_names(&http, &url, body).await,
+            ["behind", "foreign", "unseen"]
+        );
+    }
+    for name in ["current", "dirty"] {
+        assert!(
+            db::desired(&environment.state.db, name)
+                .await
+                .unwrap()
+                .is_none(),
+            "{name}"
+        );
+    }
+
+    // All up to date: accepted, nothing recorded or sent.
+    for name in ["behind", "unseen", "foreign"] {
+        report_running(&environment.state, name, &head).await;
+    }
+    let sent = fake.lock().unwrap().applied.len();
+    assert!(applied_names(&http, &url, None).await.is_empty());
+    assert_eq!(fake.lock().unwrap().applied.len(), sent);
+}

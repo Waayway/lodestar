@@ -376,7 +376,7 @@ describe("the fleet page's controls and layout", () => {
     const hosts = ["a", "b", "c"].map((name) => host({ name, channel: "stable", behind: 2 }));
     const { container } = renderInspector({ builds: [], hosts });
     const filled = [...container.querySelectorAll('button[data-variant="default"]')];
-    expect(filled.map((b) => b.textContent)).toEqual([expect.stringMatching(/^Apply newest ·/)]);
+    expect(filled.map((b) => b.textContent)).toEqual(["Apply newest · 3 machines"]);
   });
 
   it("keeps the filled button on a machine's own view", () => {
@@ -414,5 +414,38 @@ describe("the fleet page's controls and layout", () => {
       channel: "stable",
       selection: { kind: "machine", name: "%E0%A4" },
     });
+  });
+});
+
+describe("the channel's apply confirmation", () => {
+  const hosts = [
+    host({ name: "router", channel: "stable", behind: 2 }),
+    host({ name: "cache", channel: "stable", behind: 0 }),
+    host({ name: "monitor", channel: "stable", behind: null, online: "off" }),
+    host({ name: "laptop", channel: "unstable", behind: 9 }),
+  ];
+  const show = (all = hosts) => {
+    const actions = fakeActions();
+    render(
+      withActions(actions, <InspectorPane repo="default" channel="stable" pair={null} hosts={all} builds={[]}
+        selection={{ kind: "none" }} now={NOW} />),
+    );
+    return actions;
+  };
+
+  it("counts the machines it targets and lists exactly the ones it then sends", async () => {
+    const actions = show();
+    fireEvent.click(screen.getByRole("button", { name: "Apply newest · 2 machines" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(actions.applyChannel).not.toHaveBeenCalled();
+    const listed = [...dialog.querySelectorAll("[data-target]")].map((li) => li.getAttribute("data-target"));
+    expect(listed).toEqual(["monitor", "router"]);
+    fireEvent.click(screen.getByRole("button", { name: "Apply to 2 machines" }));
+    expect(actions.applyChannel).toHaveBeenCalledWith("stable", undefined, listed);
+  });
+
+  it("offers nothing when every machine of the channel is up to date", () => {
+    show([hosts[1], hosts[3]]);
+    expect((screen.getByRole("button", { name: "All up to date" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

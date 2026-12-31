@@ -69,13 +69,16 @@ export async function applyHost(host: string): Promise<ApplyHostResponse> {
   return (await request("POST", `/api/hosts/${enc(host)}/apply`)).json();
 }
 
-/** Without `repo`, the old unscoped route; with it, that repo's own route (design 6.2). */
-export async function applyChannel(channel: string, repo?: string): Promise<ApplyChannelResponse> {
+/**
+ * Without `repo`, the old unscoped route; with it, that repo's own route (design 6.2). With
+ * `hosts`, only those machines of the channel; the server skips the ones up to date either way.
+ */
+export async function applyChannel(channel: string, repo?: string, hosts?: string[]): Promise<ApplyChannelResponse> {
   const path =
     repo === undefined
       ? `/api/channels/${enc(channel)}/apply`
       : `/api/repos/${enc(repo)}/channels/${enc(channel)}/apply`;
-  return (await request("POST", path)).json();
+  return (await request("POST", path, hosts && { hosts })).json();
 }
 
 /** Without `repo`, the old unscoped route; with it, that repo's own route (design 6.2). */

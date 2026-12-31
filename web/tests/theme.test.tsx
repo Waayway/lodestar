@@ -3,11 +3,15 @@
 // inline script in index.html reads the same key before the CSS paints.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { toast } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/brand/ThemeProvider";
 import { ThemeToggle } from "@/components/brand/ThemeToggle";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Toaster } from "@/components/ui/sonner";
 import { readTheme, THEME_KEY, writeTheme } from "@/lib/theme";
+import { fakeActions, withActions } from "./helpers";
 
 afterEach(() => {
   cleanup();
@@ -66,5 +70,39 @@ describe("index.html", () => {
       const want = stored === "dark" || stored === "light" ? stored : null;
       expect(document.documentElement.getAttribute("data-theme")).toBe(want);
     }
+  });
+});
+
+describe("Toaster", () => {
+  it("stays light when the system is dark, so its text is readable on the panel", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("dark"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    render(
+      <ThemeProvider>
+        <Toaster />
+      </ThemeProvider>,
+    );
+    await act(async () => {
+      toast.error("Promote failed", { description: "why" });
+    });
+    await waitFor(() => expect(document.querySelector("[data-sonner-theme]")).not.toBeNull());
+    expect(document.querySelector("[data-sonner-theme]")!.getAttribute("data-sonner-theme")).toBe("light");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("page headers", () => {
+  it("offer no theme toggle while there is one palette", () => {
+    render(
+      <ThemeProvider>
+        {withActions(fakeActions(), <PageHeader feed={{ kind: "live" }} viewer="bob" session={false} hostCount={1} route="fleet" downCount={0} />)}
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("bob")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Theme" })).toBeNull();
   });
 });

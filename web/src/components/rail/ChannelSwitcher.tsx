@@ -1,4 +1,4 @@
-// The repo+channel switch at the top of the rail (DIRECTION.md's `.channel-switch`): a tab per
+// The repo+channel switch at the top of the rail (DIRECTION.md's `.channel-switch`): a toggle per
 // channel the repo has. Hidden entirely when there is only one, so a single-channel repo draws
 // no empty control.
 import type { ChannelView } from "@/bindings/ChannelView";
@@ -16,13 +16,12 @@ export function ChannelSwitcher({
 }) {
   if (channels.length <= 1) return null;
   return (
-    <div role="tablist" aria-label="Channel" className="border-line flex gap-1.5 overflow-x-auto border-b p-2">
+    <div role="group" aria-label="Channel" className="border-line flex gap-1.5 overflow-x-auto border-b p-2">
       {channels.map((c) => (
         <button
           key={c.name}
           type="button"
-          role="tab"
-          aria-selected={c.name === active}
+          aria-pressed={c.name === active}
           data-channel={c.name}
           onClick={() => goToFleet(repo, c.name)}
           className={cn(

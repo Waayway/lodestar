@@ -12,7 +12,7 @@ use crate::clock::now;
 use crate::config::ManagedHost;
 use crate::db;
 use crate::poller::agent_base;
-use crate::repos::ChannelKey;
+use crate::repos::{ChannelKey, Repo};
 use crate::state::{AppState, host_view, repo_for_host};
 
 pub(super) fn find_host(state: &AppState, name: &str) -> Result<ManagedHost, ApiError> {
@@ -124,19 +124,43 @@ pub(super) async fn send_apply(
 /// it was built); one more check without a build follows the last round.
 const GATE_ROUNDS: usize = 3;
 
+/// `hosts` without those that already run `channel`'s head. A host whose distance is unknown
+/// (no status yet, or a commit the mirror does not know) stays.
+async fn not_up_to_date<'a>(
+    state: &AppState,
+    repo: &Repo,
+    channel: &str,
+    hosts: &[&'a ManagedHost],
+) -> anyhow::Result<Vec<&'a ManagedHost>> {
+    let mut behind = Vec::with_capacity(hosts.len());
+    for &host in hosts {
+        let count = match db::load_status(&state.db, &host.name).await? {
+            Some((status, _)) => repo.mirror.behind_count(&status.running, channel).await,
+            None => None,
+        };
+        if count != Some(0) {
+            behind.push(host);
+        }
+    }
+    Ok(behind)
+}
+
 /// Fetches the mirror of the apply's repo (design 4.6: the repo of the first host, which for a
 /// channel apply is the repo of the named channel), resolves `channel`'s head there and records
 /// a new desired apply of it for each host, once the head's build for the channel is done and
 /// good (the build gate; refused with 409 otherwise, recording nothing). Applies of darwin
 /// hosts only skip the gate. Records under that repo's action lock, so of two overlapping
 /// presses the later one always records the newer head; a build is waited for outside it, then
-/// the head is resolved again. Returns the commit and the new apply ids.
-pub(super) async fn request_applies(
+/// the head is resolved again. With `skip_up_to_date`, hosts already running the head get no
+/// apply; when that leaves none, nothing is waited for or recorded. Returns the commit and each
+/// applied host with its new apply id.
+pub(super) async fn request_applies<'a>(
     state: &AppState,
     actor: &str,
-    hosts: &[&ManagedHost],
+    hosts: &[&'a ManagedHost],
     channel: &str,
-) -> Result<(String, Vec<String>), ApiError> {
+    skip_up_to_date: bool,
+) -> Result<(String, Vec<(&'a ManagedHost, String)>), ApiError> {
     // A single-host apply is audited on that host.
     let audit_host = match hosts {
         [host] => Some(host.name.as_str()),
@@ -161,6 +185,16 @@ pub(super) async fn request_applies(
                     format!("channel {channel} has no head in the mirror"),
                 )
             })?;
+            let targets = if skip_up_to_date {
+                not_up_to_date(state, repo, channel, hosts)
+                    .await
+                    .map_err(internal)?
+            } else {
+                hosts.to_vec()
+            };
+            if targets.is_empty() {
+                return Ok((commit, Vec::new()));
+            }
             let known = if gated {
                 known_failures(state, &key, &commit)
             } else {
@@ -172,10 +206,10 @@ pub(super) async fn request_applies(
                     return Err(refuse(state, actor, audit_host, &key, &commit, outcome).await);
                 }
                 Some(_) => {
-                    let ids = create_applies(state, actor, hosts, &commit, &repo.name)
+                    let ids = create_applies(state, actor, &targets, &commit, &repo.name)
                         .await
                         .map_err(internal)?;
-                    return Ok((commit, ids));
+                    return Ok((commit, targets.into_iter().zip(ids).collect()));
                 }
                 None if round == GATE_ROUNDS => {
                     let message = format!(

@@ -2,6 +2,7 @@
 // substring filter, an errors-only toggle, line numbers, visually distinct phase markers, and
 // copy/download of the whole log. Renders every line as plain text, never as HTML.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { toast } from "sonner";
 import { Copy, Download, Pause, Resume } from "@/icons";
 import { Button } from "@/components/ui/button";
 import { useBuildLog } from "@/connection/hooks";
@@ -55,8 +56,15 @@ export function BuildLogPanel({ commit }: { commit: string }) {
   const hiddenAbove = matched.length - windowed.length;
   const firstLineNumber = hiddenAbove + 1;
 
+  // Browsers give the clipboard to HTTPS pages only; over plain HTTP there is Download.
+  const canCopy = navigator.clipboard !== undefined;
+
   async function copyLog() {
-    await navigator.clipboard.writeText(matched.join("\n"));
+    try {
+      await navigator.clipboard.writeText(matched.join("\n"));
+    } catch (e) {
+      toast.error("Could not copy the log", { description: (e as Error).message });
+    }
   }
 
   function downloadLog() {
@@ -74,7 +82,7 @@ export function BuildLogPanel({ commit }: { commit: string }) {
 
   return (
     <div data-build-log className="border-line bg-log-bg flex flex-col gap-0 overflow-hidden rounded-sm border">
-      <div className="border-line flex flex-wrap items-center gap-1.5 border-b px-2.5 py-1.5">
+      <div className="border-line bg-panel flex flex-wrap items-center gap-1.5 border-b px-2.5 py-1.5">
         <input
           type="text"
           value={filter}
@@ -106,10 +114,12 @@ export function BuildLogPanel({ commit }: { commit: string }) {
             </>
           )}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => void copyLog()}>
-          <Copy aria-hidden="true" />
-          Copy
-        </Button>
+        {canCopy && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => void copyLog()}>
+            <Copy aria-hidden="true" />
+            Copy
+          </Button>
+        )}
         <Button type="button" variant="ghost" size="sm" onClick={downloadLog} disabled={log === null}>
           <Download aria-hidden="true" />
           Download
@@ -122,7 +132,7 @@ export function BuildLogPanel({ commit }: { commit: string }) {
             variant="outline"
             size="sm"
             data-jump-to-latest
-            className="absolute right-3 bottom-3 z-10 shadow-lg"
+            className="bg-panel hover:bg-chip absolute right-3 bottom-3 z-10 shadow-lg"
             onClick={jumpToLatest}
           >
             Jump to latest
@@ -145,7 +155,7 @@ export function BuildLogPanel({ commit }: { commit: string }) {
           ) : (
             <>
               {hiddenAbove > 0 && (
-                <p data-log-hidden-above className="text-faint m-0 px-3 pb-1 italic">
+                <p data-log-hidden-above className="text-log-ink-dim m-0 px-3 pb-1 italic">
                   {hiddenAbove} earlier {hiddenAbove === 1 ? "line" : "lines"} not shown.
                 </p>
               )}
@@ -156,11 +166,11 @@ export function BuildLogPanel({ commit }: { commit: string }) {
                   data-log-line-kind={isMarkerLine(line) ? "marker" : isTruncationLine(line) ? "truncation" : "output"}
                   className={cn(
                     "flex gap-3 px-3 break-all whitespace-pre-wrap",
-                    isMarkerLine(line) && "text-accent font-semibold",
-                    isTruncationLine(line) && "text-muted italic",
+                    isMarkerLine(line) && "text-log-phase font-semibold",
+                    isTruncationLine(line) && "text-log-ink-dim italic",
                   )}
                 >
-                  <span aria-hidden="true" className="text-faint w-10 shrink-0 text-right select-none tabular-nums">
+                  <span aria-hidden="true" className="text-log-ink-dim w-10 shrink-0 text-right select-none tabular-nums">
                     {firstLineNumber + i}
                   </span>
                   <span className="min-w-0 flex-1">{line}</span>

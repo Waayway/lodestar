@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::apply_request::fetch_mirror;
 use super::error::{ApiError, unknown_repo};
 use crate::access::Actor;
+use crate::builds::promote_blocked;
 use crate::clock::now;
 use crate::db;
 use crate::mirror::PromoteError;
@@ -105,6 +106,23 @@ async fn promote_commit(
             "promote is disabled on this server".into(),
         ));
     };
+    if let Some(reason) = promote_blocked(&state, repo, commit) {
+        let short = commit.get(..7).unwrap_or(commit);
+        let message = format!("cannot promote {short} yet: {reason}");
+        eprintln!("lodestar-server: api: promote refused: {message}");
+        let details = json!({
+            "commit": commit,
+            "channel": target,
+            "repo": repo.name,
+            "reason": reason,
+        });
+        if let Err(error) =
+            db::insert_audit(&state.db, now(), None, "promote-refused", actor, details).await
+        {
+            eprintln!("lodestar-server: api: auditing refused promote: {error:#}");
+        }
+        return Err(ApiError(StatusCode::CONFLICT, message));
+    }
     let previous = repo.mirror.head(&target).await;
     repo.mirror
         .promote(commit)

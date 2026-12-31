@@ -29,4 +29,9 @@ pub struct RepoView {
     /// rule as `Mirror::promote_candidate`).
     #[serde(default)]
     pub promote_candidate: Option<String>,
+    /// Why `promote_candidate` cannot be promoted yet (its build is not done and good); unset
+    /// when it can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub promote_blocked: Option<String>,
 }

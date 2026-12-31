@@ -12,6 +12,7 @@ mod channel_gate;
 mod channel_heads;
 mod gate;
 mod prebuild;
+mod promote_gate;
 mod result_file;
 
 pub use build_backoff::BuildBackoff;
@@ -25,5 +26,6 @@ pub use channel_gate::{build_channel, build_channel_for, known_failures, skips_g
 pub use channel_heads::ChannelHeads;
 pub use gate::BuildGate;
 pub use prebuild::{PrebuildQueue, prebuild_new_heads, spawn_prebuild, spawn_prebuild_for};
+pub(crate) use promote_gate::promote_blocked;
 pub(crate) use result_file::is_built_here;
 pub use result_file::{BuildResult, HostResult};

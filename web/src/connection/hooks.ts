@@ -22,7 +22,7 @@ import {
 } from "@/connection/ConnectionProvider";
 import * as client from "@/connection/client";
 import type { FeedStatus } from "@/connection/feed";
-import type { HeldLog } from "@/lib/applyLog";
+import { type FetchState, finishFetch, type HeldLog, requestFetch } from "@/lib/applyLog";
 import { type HeldBuildLog, mergeBuildLogChunk } from "@/lib/buildLog";
 import { actPermission, type ViewMode } from "@/lib/viewer";
 
@@ -120,6 +120,11 @@ export function usePublicServices(): PublicService[] | null {
   return useConnection().publicServices;
 }
 
+/** Whether the last request for the public list failed. */
+export function usePublicServicesFailed(): boolean {
+  return useConnection().publicFailed ?? false;
+}
+
 /** Whether action buttons show, and why they are disabled. */
 export function useActPermission(): { visible: boolean; disabledReason: string | null } {
   const { viewer } = useConnection();
@@ -173,12 +178,13 @@ export function useRecentBuilds(): { view: BuildsView | null; error: string | nu
 }
 
 /**
- * `commit`'s build log: fetched from offset 0 (then from the last offset held, on a reconnect
- * or a gap) and kept current by the WebSocket; `null` while `commit` is `null`. Several cards
- * can each watch their own commit at once.
+ * `commit`'s build log: fetched from offset 0 and kept current by the WebSocket; `null` while
+ * `commit` is `null`. A gap, and anything after which pushes may have been missed, catches up
+ * over REST from the last offset held, one request at a time, until the server has nothing
+ * new. Several cards can each watch their own commit at once.
  */
 export function useBuildLog(commit: string | null): { log: HeldBuildLog | null; error: string | null } {
-  const { onBuildLog } = useBuildStream();
+  const { onBuildLog, onResync } = useBuildStream();
   const [log, setLog] = useState<HeldBuildLog | null>(null);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HeldBuildLog | null>(null);
@@ -195,8 +201,11 @@ export function useBuildLog(commit: string | null): { log: HeldBuildLog | null; 
       if (!stopped) setLog(m.log);
       return m.kind;
     };
-    const fetchFrom = async (offset: number) => {
+    // A running build never answers `eof`: "nothing new" ends the catch-up too, and the
+    // WebSocket carries the rest.
+    const readToEnd = async () => {
       for (;;) {
+        const offset = logRef.current?.bytes ?? 0;
         let chunk;
         try {
           chunk = await client.getBuildLogChunk(commit, offset);
@@ -206,19 +215,32 @@ export function useBuildLog(commit: string | null): { log: HeldBuildLog | null; 
         }
         if (stopped) return;
         apply(chunk);
-        if (chunk.eof) return;
-        offset = chunk.next;
+        if (chunk.eof || chunk.next <= offset) return;
       }
     };
-    void fetchFrom(0);
-    const unsubscribe = onBuildLog(commit, (chunk) => {
-      if (apply(chunk) === "gap") void fetchFrom(logRef.current?.bytes ?? 0);
+    let fetching: FetchState = { fetching: false, again: false };
+    const catchUp = async () => {
+      const request = requestFetch(fetching);
+      fetching = request.next;
+      if (!request.start) return;
+      for (;;) {
+        await readToEnd();
+        const finished = finishFetch(fetching);
+        fetching = finished.next;
+        if (!finished.start || stopped) return;
+      }
+    };
+    void catchUp();
+    const unsubscribeLog = onBuildLog(commit, (chunk) => {
+      if (apply(chunk) === "gap") void catchUp();
     });
+    const unsubscribeResync = onResync(() => void catchUp());
     return () => {
       stopped = true;
-      unsubscribe();
+      unsubscribeLog();
+      unsubscribeResync();
     };
-  }, [commit, onBuildLog]);
+  }, [commit, onBuildLog, onResync]);
   return { log, error };
 }
 
@@ -234,14 +256,17 @@ export function useBuildProgress(commit: string | null): BuildProgressView | nul
     }
     setView(null);
     let stopped = false;
+    let pushed = false;
     client.getRecentBuilds().then(
       (builds) => {
-        if (stopped) return;
+        // A push that arrived meanwhile is newer than this answer.
+        if (stopped || pushed) return;
         setView(builds.builds.find((build) => build.commit === commit)?.progress ?? null);
       },
       () => {},
     );
     const unsubscribe = onBuildProgress(commit, (next) => {
+      pushed = true;
       if (!stopped) setView(next);
     });
     return () => {

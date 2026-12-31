@@ -6,6 +6,7 @@ import type { ApplyRecord } from "@/bindings/ApplyRecord";
 import type { HostView } from "@/bindings/HostView";
 import type { Snapshot } from "@/bindings/Snapshot";
 import { BehindCount } from "@/components/fleet/BehindCount";
+import { RunningInfo } from "@/components/fleet/HostParts";
 import { HostRow } from "@/components/fleet/HostRow";
 import { HostTable } from "@/components/fleet/HostTable";
 import { LivePill } from "@/components/fleet/LivePill";
@@ -176,7 +177,9 @@ describe("HostStatus: one status per machine", () => {
     ["not answering before off", { online: "agent_unreachable" }, "warn", "Agent not answering", "lucide-wifi-off"],
     ["off", { online: "off", last_seen: NOW - 7200 }, "off", "Off · last seen 2h ago", "lucide-power"],
     ["up to date", { behind: 0 }, "ok", "Up to date", "lucide-check"],
-    ["applied but behind", { behind: 11 }, "idle", "Applied", "lucide-check"],
+    ["applied but behind", { behind: 11, last_apply: apply({ state: "ok" }) }, "idle", "Applied", "lucide-check"],
+    ["never applied", { behind: 11 }, "unknown", "Never applied", "lucide-circle-dashed"],
+    ["distance unknown", { behind: null }, "unknown", "Unknown", "lucide-circle-dashed"],
   ];
 
   for (const [name, over, state, text, icon] of cases) {
@@ -202,6 +205,18 @@ describe("HostStatus: one status per machine", () => {
     cleanup();
     const failed = statusOf({ last_apply: apply({ state: "failed" }) });
     expect(failed.box.querySelector("[data-slot=badge]")!.getAttribute("data-tone")).toBe("bad");
+  });
+
+  it("draws a machine whose agent cannot tell what it runs without a hash or a checkout warning", () => {
+    const h = host({
+      running: "unknown",
+      behind: null,
+      checkout: { flake_path: "/home/alice/infra", branch: "main", head: REV, dirty: false, untracked: 0, ahead: 0, last_fetch_at: null },
+    });
+    const { container } = render(withActions(fakeActions(), <RunningInfo host={h} />));
+    expect(container.querySelector("[title=unknown]")).toBeNull();
+    expect(screen.getByText("unknown")).toBeTruthy();
+    expect(container.textContent).not.toContain("checkout is not the running system");
   });
 
   it("draws the state stripe from hostTone, none for an idle machine", () => {
@@ -313,7 +328,7 @@ describe("Machines layout", () => {
     const { container } = renderTable();
     for (const scope of [container.querySelector("table")!, container.querySelector("[data-layout=cards]")!]) {
       const row = scope.querySelector("[data-host=nixos-manager]")!;
-      const name = [...row.querySelectorAll("span")].find((s) => s.textContent === "nixos-manager")!;
+      const name = [...row.querySelectorAll("a")].find((a) => a.textContent === "nixos-manager")!;
       expect(name.className).toContain("whitespace-nowrap");
       expect(row.querySelector("[data-role=stable]")!.textContent).toBe("stable");
     }

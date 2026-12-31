@@ -1,6 +1,6 @@
 // The left pane: the selected channel's recent commit history, newest first, with the channel
-// head's live build state, offline/failed machines called out loud, and a promote foot when
-// this repo has something ready to ship. DIRECTION.md's rail, ported to Tailwind.
+// head's live build state, machines that need a look called out (`hostProblem`), and a promote
+// foot when this repo has something ready to ship. DIRECTION.md's rail, ported to Tailwind.
 import type { BuildView } from "@/bindings/BuildView";
 import type { ChannelView } from "@/bindings/ChannelView";
 import type { HostView } from "@/bindings/HostView";
@@ -11,8 +11,8 @@ import { ChannelApplyPrimary } from "@/components/rail/ChannelApplyPrimary";
 import { ChannelSwitcher } from "@/components/rail/ChannelSwitcher";
 import { CommitRow } from "@/components/rail/CommitRow";
 import { useBuildProgress } from "@/connection/hooks";
-import { Building, Failed } from "@/icons";
-import { buildKind, hostsAt, orphanHosts } from "@/lib/rail";
+import { Attention, Building, Failed } from "@/icons";
+import { buildKind, hostProblem, hostsAt, isBuildingFor, orphanHosts } from "@/lib/rail";
 import type { Selection } from "@/lib/railRoute";
 import { goToFleet } from "@/lib/railRoute";
 import { cn } from "@/lib/cn";
@@ -24,9 +24,11 @@ export function RailPane({
   channels,
   channelView,
   builds,
+  historyNote = null,
   hosts,
   pair,
   candidate,
+  promoteBlocked,
   selection,
   now,
   hidden,
@@ -38,19 +40,28 @@ export function RailPane({
   channelView: ChannelView | null;
   /** This repo's recent build history, newest first. */
   builds: BuildView[];
+  /** Why there is no history to show (loading, or it failed); null once it has arrived. */
+  historyNote?: string | null;
   /** This repo's hosts (any of its channels: a commit's pins are repo-wide). */
   hosts: HostView[];
   pair: PromoteChannels | null;
   candidate: string | null;
+  /** Why the candidate cannot be promoted yet. */
+  promoteBlocked?: string;
   selection: Selection;
   now: number;
   hidden: boolean;
 }) {
   const headBuild = channelView?.head ? (builds.find((b) => b.commit === channelView.head) ?? null) : null;
-  const building = headBuild !== null && headBuild.building.includes(channel);
+  const building = headBuild !== null && isBuildingFor(headBuild, repo, channel);
   const progress = useBuildProgress(building ? headBuild!.commit : null);
-  const problems = hosts.filter((h) => h.last_apply?.state === "failed" || h.online === "off");
-  const orphans = orphanHosts(hosts, repo, builds);
+  const problems = hosts
+    .flatMap((h) => {
+      const problem = hostProblem(h);
+      return problem === null ? [] : [{ h, ...problem }];
+    })
+    .sort((a, b) => a.tone.localeCompare(b.tone));
+  const orphans = builds.length === 0 ? [] : orphanHosts(hosts, repo, builds);
   const repoArg = repo === "default" ? undefined : repo;
   // `behind` means "behind its own channel's head", so the mobile apply button's count stays
   // scoped to this channel's own hosts even though `hosts` (pins, problems) is repo-wide.
@@ -59,8 +70,8 @@ export function RailPane({
   return (
     <div
       className={cn(
-        "border-line bg-panel flex min-w-0 flex-col overflow-hidden rounded-md border md:w-[380px] md:shrink-0",
-        hidden && "max-[899px]:hidden",
+        "border-line bg-panel flex min-w-0 flex-col overflow-hidden rounded-md border min-[900px]:w-[380px] min-[900px]:shrink-0",
+        hidden && "max-[900px]:hidden",
       )}
     >
       <ChannelSwitcher channels={channels} active={channel} repo={repo} />
@@ -92,15 +103,23 @@ export function RailPane({
               : "building…"}
           </button>
         )}
-        {problems.map((h) => (
+        {problems.map(({ h, tone, text }) => (
           <button
             key={h.name}
             type="button"
+            data-problem={h.name}
             onClick={() => goToFleet(repo, channel, { kind: "machine", name: h.name })}
-            className="bg-bad-soft text-bad flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] font-medium"
+            className={cn(
+              "flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] font-medium",
+              tone === "bad" ? "bg-bad-soft text-bad" : "bg-warn-soft text-warn",
+            )}
           >
-            <Failed aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{h.name} — {h.online === "off" ? "offline" : "apply failed"}</span>
+            {tone === "bad" ? (
+              <Failed aria-hidden="true" className="size-3.5 shrink-0" />
+            ) : (
+              <Attention aria-hidden="true" className="size-3.5 shrink-0" />
+            )}
+            <span className="min-w-0 truncate">{h.name} — {text}</span>
           </button>
         ))}
       </div>
@@ -112,13 +131,13 @@ export function RailPane({
           </p>
         )}
         {builds.length === 0 ? (
-          <p className="text-muted px-3 py-8 text-center text-[12.5px]">No build history yet.</p>
+          <p className="text-muted px-3 py-8 text-center text-[12.5px] break-words">{historyNote ?? "No build history yet."}</p>
         ) : (
           builds.map((b) => (
             <CommitRow
               key={b.commit}
               build={b}
-              kind={buildKind(b, channel)}
+              kind={buildKind(b, repo, channel)}
               pinned={hostsAt(hosts, b.commit)}
               selected={selection.kind === "commit" && selection.commit === b.commit}
               now={now}
@@ -129,7 +148,13 @@ export function RailPane({
       </div>
       {pair && candidate !== null && (
         <div className="border-line border-t p-3">
-          <PromoteDialog candidate={candidate} pair={pair} channels={channels} repo={repoArg} />
+          <PromoteDialog
+            candidate={candidate}
+            pair={pair}
+            channels={channels}
+            repo={repoArg}
+            blocked={promoteBlocked}
+          />
         </div>
       )}
     </div>

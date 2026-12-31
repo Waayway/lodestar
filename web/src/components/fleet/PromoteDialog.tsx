@@ -28,6 +28,7 @@ export function PromoteDialog({
   pair,
   channels,
   repo,
+  blocked,
 }: {
   /** The commit on `pair.from` that `pair.to` can fast-forward to. */
   candidate: string;
@@ -35,6 +36,8 @@ export function PromoteDialog({
   channels: ChannelView[];
   /** Which repo's own route this posts to; unset for the old unscoped route. */
   repo?: string;
+  /** Why the candidate cannot be promoted yet; the server refuses it then too. */
+  blocked?: string;
 }) {
   const { promote } = useActions();
   const act = useActPermission();
@@ -62,20 +65,25 @@ export function PromoteDialog({
       onOpenChange={(o) => {
         if (sending) return;
         // A disabled trigger cannot open it; this keeps any other way in shut too.
-        if (o && (!act.visible || act.disabledReason !== null)) return;
+        if (o && (!act.visible || act.disabledReason !== null || blocked !== undefined)) return;
         setTarget(o ? { commit: candidate, subject: subjectOf(candidate) } : null);
       }}
     >
       <ActGate>
         {(gate) => (
           <DialogTrigger asChild>
-            <Button size="sm" disabled={gate.disabled} title={gate.title}>
+            <Button size="sm" disabled={gate.disabled || blocked !== undefined} title={gate.title}>
               <Promote aria-hidden="true" />
               Promote {shortRev(candidate)}
             </Button>
           </DialogTrigger>
         )}
       </ActGate>
+      {blocked !== undefined && act.visible && (
+        <p data-promote-blocked className="text-muted mt-1.5 mb-0 text-xs break-words">
+          Promote waits for a good build: {blocked}.
+        </p>
+      )}
       <DialogContent>
         <DialogHeader>
           <DialogTitle>

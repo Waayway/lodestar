@@ -36,7 +36,9 @@ type Action =
   | { type: "snapshot"; data: Snapshot }
   | { type: "host"; data: HostView }
   | { type: "channels"; data: ChannelView[] }
-  | { type: "candidate"; data: string | null }
+  /** What `channels_updated` does not carry, from a fresh snapshot; `gone` names the hosts it
+   * no longer lists. */
+  | { type: "refetched"; data: Snapshot; gone: string[] }
   | { type: "services"; data: ServiceView[] };
 
 export function reduceSnapshot(s: Snapshot | null, a: Action): Snapshot | null {
@@ -50,15 +52,17 @@ export function reduceSnapshot(s: Snapshot | null, a: Action): Snapshot | null {
     }
     case "channels":
       return { ...s, channels: a.data };
-    case "candidate":
-      return { ...s, promote_candidate: a.data };
+    case "refetched":
+      return {
+        ...s,
+        repos: a.data.repos,
+        promote_candidate: a.data.promote_candidate,
+        hosts: s.hosts.filter((h) => !a.gone.includes(h.name)),
+      };
     case "services":
       return { ...s, services: a.data };
   }
 }
-
-const headsKey = (channels: ChannelView[]) =>
-  channels.map((c) => `${c.repo ?? ""}:${c.name}=${c.head ?? ""}`).join(" ");
 
 /** The apply whose log is open in the sheet, and what we hold of that log. */
 export type OpenLog = LogWatch & FetchState & { log: HeldLog | null; error: string | null };
@@ -71,8 +75,9 @@ const AUDIT_DEBOUNCE_MS = 1000;
 export type Actions = {
   /** Sends "apply newest" to one host; toasts the outcome. */
   applyHost: (host: string) => Promise<void>;
-  /** Sends "apply newest" to every host on a channel; toasts the outcome. */
-  applyChannel: (channel: string, repo?: string) => Promise<void>;
+  /** Sends "apply newest" to a channel's machines that are not up to date (to `hosts` only,
+   * when given); toasts the outcome. */
+  applyChannel: (channel: string, repo?: string, hosts?: string[]) => Promise<void>;
   /**
    * Promotes `commit` along `pair`. `repo` names the route when several repos exist (its own
    * card posts to its own repo's route); without it, the old unscoped route. True when it was
@@ -110,12 +115,16 @@ export type ConnectionState = {
   meRetryAt: number | null;
   /** What an anonymous visitor sees; null until the first answer. */
   publicServices: PublicService[] | null;
+  /** Whether the last request for them failed. */
+  publicFailed?: boolean;
   /** Tracked software and the updater's runs; null until the first answer (or when it fails). */
   updates: UpdatesView | null;
 };
 
 /** How often `/api/updates` is asked while a run is in progress. */
 export const UPDATES_POLL_MS = 5000;
+/** And while none is known of, so scheduled runs and new releases show on an open page. */
+export const UPDATES_IDLE_POLL_MS = 5 * 60_000;
 
 /**
  * A commit's live build log/progress, as pushed over the WebSocket: `useBuildLog`/
@@ -125,6 +134,8 @@ export const UPDATES_POLL_MS = 5000;
 export type BuildStream = {
   onBuildLog: (commit: string, onChunk: (chunk: BuildLogChunk) => void) => () => void;
   onBuildProgress: (commit: string, onView: (view: BuildProgressView) => void) => () => void;
+  /** Called when pushes may have been missed, or a build's state changed. */
+  onResync: (listener: () => void) => () => void;
 };
 
 export const StateContext = createContext<ConnectionState | null>(null);
@@ -153,11 +164,14 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   const [meForbidden, setMeForbidden] = useState(false);
   const [meRetryAt, setMeRetryAt] = useState<number | null>(null);
   const [publicServices, setPublicServices] = useState<PublicService[] | null>(null);
+  const [publicFailed, setPublicFailed] = useState(false);
   const [updates, setUpdates] = useState<UpdatesView | null>(null);
-  const candidateSeq = useRef(0);
-  const heads = useRef("");
+  // Numbers the snapshot refetches, so an answer older than what is shown is dropped.
+  const refetchSeq = useRef(0);
+  const appliedSeq = useRef(0);
   const buildLogListeners = useRef(new Map<string, Set<(chunk: BuildLogChunk) => void>>());
   const buildProgressListeners = useRef(new Map<string, Set<(view: BuildProgressView) => void>>());
+  const resyncListeners = useRef(new Set<() => void>());
   const buildStream = useMemo<BuildStream>(
     () => ({
       onBuildLog(commit, onChunk) {
@@ -178,6 +192,12 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
         return () => {
           set.delete(onView);
           if (set.size === 0) listeners.delete(commit);
+        };
+      },
+      onResync(listener) {
+        resyncListeners.current.add(listener);
+        return () => {
+          resyncListeners.current.delete(listener);
         };
       },
     }),
@@ -310,9 +330,12 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
     const load = () =>
       client.getPublicServices().then(
         (l) => {
-          if (!stopped) setPublicServices(l);
+          if (stopped) return;
+          setPublicServices(l);
+          setPublicFailed(false);
         },
         (e: unknown) => {
+          if (!stopped) setPublicFailed(true);
           // A session may have started elsewhere; otherwise keep the last list.
           if (!stopped && e instanceof client.ApiError && e.status === 401) loadMe();
         },
@@ -326,7 +349,8 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   }, [anonymous, loadMe]);
 
   // The updates panel: `/api/updates` is not in the feed, so it is asked on load, after
-  // "Check now", and every few seconds while a run is going. A failure keeps what is shown.
+  // "Check now", every few seconds while a run is going and every few minutes otherwise. A
+  // failure keeps what is shown.
   const loadUpdates = useCallback(async () => {
     try {
       setUpdates(await client.getUpdates());
@@ -339,8 +363,8 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   }, [signedIn, loadUpdates]);
   const updatesRunning = updates?.running === true;
   useEffect(() => {
-    if (!signedIn || !updatesRunning) return;
-    const timer = setInterval(() => void loadUpdates(), UPDATES_POLL_MS);
+    if (!signedIn) return;
+    const timer = setInterval(() => void loadUpdates(), updatesRunning ? UPDATES_POLL_MS : UPDATES_IDLE_POLL_MS);
     return () => clearInterval(timer);
   }, [signedIn, updatesRunning, loadUpdates]);
 
@@ -357,34 +381,36 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
             if (w.running !== o.running) setOpenLog({ ...o, running: w.running });
             if (w.refetch) fetchLog();
           }
+          if (m.type === "snapshot" || m.type === "channels_updated") {
+            for (const listener of resyncListeners.current) listener();
+          }
           switch (m.type) {
             case "host_updated":
               dispatch({ type: "host", data: m.data });
               refreshAudit();
               break;
             case "snapshot":
-              heads.current = headsKey(m.data.channels);
-              candidateSeq.current++; // a pending candidate answer is older than this
+              appliedSeq.current = ++refetchSeq.current; // pending answers are older than this
               dispatch({ type: "snapshot", data: m.data });
               loadAudit();
               break;
             case "channels_updated": {
               dispatch({ type: "channels", data: m.data });
               refreshAudit();
-              // The promote candidate isn't part of this message; it changes only with the
-              // heads. Only the newest request's answer counts, in case answers arrive swapped.
-              const key = headsKey(m.data);
-              if (key !== heads.current) {
-                heads.current = key;
-                const seq = ++candidateSeq.current;
-                client.getSnapshot().then(
-                  (s) => {
-                    if (seq === candidateSeq.current)
-                      dispatch({ type: "candidate", data: s.promote_candidate });
-                  },
-                  () => {},
-                );
-              }
+              // Repo state, the promote candidate and removed hosts aren't in this message, and
+              // can change while every head stays put (an eval failing or recovering, a promote
+              // to a channel without machines), so ask each time.
+              const seq = ++refetchSeq.current;
+              const before = snapRef.current?.hosts.map((h) => h.name) ?? [];
+              client.getSnapshot().then(
+                (next) => {
+                  if (seq < appliedSeq.current) return;
+                  appliedSeq.current = seq;
+                  const listed = new Set(next.hosts.map((h) => h.name));
+                  dispatch({ type: "refetched", data: next, gone: before.filter((name) => !listed.has(name)) });
+                },
+                () => {},
+              );
               break;
             }
             case "services_updated":
@@ -427,16 +453,17 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
           fail(`Apply on ${host} failed`, e);
         }
       },
-      async applyChannel(channel, repo) {
+      async applyChannel(channel, repo, hosts) {
         try {
-          const r = await client.applyChannel(channel, repo);
+          const r = await client.applyChannel(channel, repo, hosts);
           const notes = Object.entries(r.agent_status)
             .map(([host, s]) => agentStatusText(host, s))
             .filter((n): n is string => n !== null);
           const started = Object.values(r.agent_status).filter((s) => s === "202").length;
           const total = Object.keys(r.apply_ids).length;
           const summary = `Apply started on ${started} of ${total} ${total === 1 ? "machine" : "machines"} on ${channel}`;
-          if (notes.length > 0)
+          if (total === 0) toast.success(`Nothing to apply: ${channel} is up to date`);
+          else if (notes.length > 0)
             toast.warning(summary, {
               description: (
                 <ul className="flex flex-col gap-1">
@@ -507,8 +534,8 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   );
 
   const state = useMemo<ConnectionState>(
-    () => ({ snapshot: snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, updates }),
-    [snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, updates],
+    () => ({ snapshot: snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, publicFailed, updates }),
+    [snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, publicFailed, updates],
   );
 
   return (

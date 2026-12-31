@@ -1,5 +1,4 @@
 import { Logo } from "@/components/brand/Logo";
-import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { LivePill } from "@/components/fleet/LivePill";
 import { NavTabs } from "@/components/layout/NavTabs";
 import type { FeedStatus } from "@/connection/feed";
@@ -10,8 +9,8 @@ import { count } from "@/lib/format";
 import type { Route } from "@/lib/route";
 
 /**
- * Wordmark and fleet size on the left; feed state, viewer and theme toggle on the right; the
- * page tabs under that row.
+ * Wordmark and fleet size on the left; feed state and viewer on the right; the page tabs under
+ * that row.
  */
 export function PageHeader({
   feed,
@@ -64,7 +63,6 @@ export function PageHeader({
               Log out
             </Button>
           )}
-          <ThemeToggle />
         </div>
       </div>
       <NavTabs route={route} downCount={downCount} failedBuilds={failedBuilds} />

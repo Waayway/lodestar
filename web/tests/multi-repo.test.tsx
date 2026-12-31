@@ -65,7 +65,7 @@ function show(snap: Snapshot) {
 }
 
 function repoTab(container: Element, repoName: string): HTMLElement {
-  const tab = container.querySelector(`[role="tab"][data-repo="${repoName}"]`);
+  const tab = container.querySelector(`button[data-repo="${repoName}"]`);
   if (tab === null) throw new Error(`no repo tab for ${repoName}`);
   return tab as HTMLElement;
 }
@@ -82,8 +82,8 @@ async function clickTab(el: HTMLElement) {
 describe("several repos on the dashboard", () => {
   it("defaults to the first repo's own default channel, with only its own hosts", () => {
     const { container } = show(twoRepoSnap());
-    expect(repoTab(container, "servers").getAttribute("aria-selected")).toBe("true");
-    expect(repoTab(container, "workstations").getAttribute("aria-selected")).toBe("false");
+    expect(repoTab(container, "servers").getAttribute("aria-pressed")).toBe("true");
+    expect(repoTab(container, "workstations").getAttribute("aria-pressed")).toBe("false");
     expect(container.textContent).toContain("atlas");
     expect(container.textContent).not.toContain("laptop");
   });
@@ -91,7 +91,7 @@ describe("several repos on the dashboard", () => {
   it("switches which repo's rail+inspector shows on a repo tab click, never both at once", async () => {
     const { container } = show(twoRepoSnap());
     await clickTab(repoTab(container, "workstations"));
-    expect(repoTab(container, "workstations").getAttribute("aria-selected")).toBe("true");
+    expect(repoTab(container, "workstations").getAttribute("aria-pressed")).toBe("true");
     expect(container.textContent).toContain("laptop");
     expect(container.textContent).not.toContain("atlas");
   });
@@ -106,7 +106,40 @@ describe("several repos on the dashboard", () => {
     expect(repoTab(container, "servers").querySelector("[data-repo-state]")).toBeNull();
     const workstationsState = repoTab(container, "workstations").querySelector("[data-repo-state]")!;
     expect(workstationsState.className).toContain("text-warn");
-    expect(workstationsState.textContent).toBe("eval failed: timed out");
+    expect(workstationsState.textContent).toBe("eval failed");
+    expect(screen.getByRole("alert").textContent).toContain("timed out");
+  });
+
+  const LONG_ERROR = Array.from({ length: 40 }, (_, i) => `error: line ${i}`).join("\n");
+
+  it("keeps a long eval error out of the pill, in full in an alert", () => {
+    const snap = twoRepoSnap();
+    snap.repos = [repoView({ name: "servers" }), repoView({ name: "workstations", state: `eval failed: ${LONG_ERROR}` })];
+    const { container } = show(snap);
+    expect(repoTab(container, "workstations").textContent).toBe("workstationseval failed");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("workstations: eval failed. The machines shown are from the last good");
+    expect(alert.querySelector("details pre")!.textContent).toBe(LONG_ERROR);
+  });
+
+  it("shows the alert with only one repo", () => {
+    const snap = twoRepoSnap();
+    snap.hosts = [snap.hosts[0]];
+    snap.channels = snap.channels.filter((c) => c.repo === "servers");
+    snap.repos = [repoView({ name: "servers", state: "eval failed: timed out" })];
+    show(snap);
+    expect(screen.getByRole("alert").textContent).toContain("eval failed");
+  });
+
+  it("shows why a repo with no channels has none", () => {
+    const snap = twoRepoSnap();
+    snap.hosts = [snap.hosts[0]];
+    snap.channels = snap.channels.filter((c) => c.repo === "servers");
+    snap.repos = [repoView({ name: "servers" }), repoView({ name: "workstations", state: "no host list: boom" })];
+    const { container } = show(snap);
+    expect(screen.getByRole("alert").textContent).toContain("workstations: no host list.");
+    expect(screen.getByRole("alert").textContent).toContain("boom");
+    expect((repoTab(container, "workstations") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("keeps separate channel histories and promote pairs for the same channel name in two repos", async () => {
@@ -140,11 +173,11 @@ describe("several repos on the dashboard", () => {
     const { container } = show(oldServerSnap);
     // No repo tabs for the single implicit "default" repo, and both its machines show (the
     // Machines table is repo-wide, not channel-scoped).
-    expect(container.querySelector('[role="tablist"][aria-label="Repo"]')).toBeNull();
+    expect(container.querySelector('[role="group"][aria-label="Repo"]')).toBeNull();
     expect(container.textContent).toContain("desktop");
     expect(container.textContent).toContain("router");
     const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
-    expect(headings).toEqual(["Machines", "Audit"]);
+    expect(headings).toEqual(["stable", "Machines", "Audit"]);
   });
 });
 
@@ -247,5 +280,28 @@ describe("promote acts on its own repo", () => {
     await promoteCard(SERVERS_CANDIDATE);
     expect(calls).toEqual([{ url: "/api/promote", body: { commit: SERVERS_CANDIDATE } }]);
     await flush();
+  });
+});
+
+describe("promote waits for a good build", () => {
+  const promoteButton = () => screen.getByRole("button", { name: `Promote ${shortRev("a".repeat(40))}` }) as HTMLButtonElement;
+
+  it("is disabled with the reason while the server says the candidate is blocked", () => {
+    const snap = twoRepoSnap();
+    snap.repos = [
+      repoView({ name: "servers", promote_candidate: "a".repeat(40), promote_blocked: "its build has not finished" }),
+      snap.repos[1],
+    ];
+    const { container } = show(snap);
+    expect(promoteButton().disabled).toBe(true);
+    expect(container.querySelector("[data-promote-blocked]")!.textContent).toBe(
+      "Promote waits for a good build: its build has not finished.",
+    );
+  });
+
+  it("is offered once nothing blocks it", () => {
+    const { container } = show(twoRepoSnap());
+    expect(promoteButton().disabled).toBe(false);
+    expect(container.querySelector("[data-promote-blocked]")).toBeNull();
   });
 });

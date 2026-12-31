@@ -7,6 +7,7 @@ import type { ChannelView } from "@/bindings/ChannelView";
 import type { HostView } from "@/bindings/HostView";
 import type { RepoView } from "@/bindings/RepoView";
 import type { Snapshot } from "@/bindings/Snapshot";
+import { stripDirty } from "@/lib/format";
 
 export type RepoChannel = { repo: string; channel: string };
 
@@ -36,6 +37,14 @@ export function resolveRepo(snap: Snapshot, repo: string): RepoView {
       promote_candidate: snap.promote_candidate,
     }
   );
+}
+
+/** A repo's state line ("eval failed: <nix error>") as its short name and the error; null when
+ * the repo is ok. */
+export function repoState(state: string): { summary: string; detail: string | null } | null {
+  if (state === "ok") return null;
+  const at = state.indexOf(": ");
+  return at < 0 ? { summary: state, detail: null } : { summary: state.slice(0, at), detail: state.slice(at + 2) };
 }
 
 export function findChannel(snap: Snapshot, repo: string, channel: string): ChannelView | null {
@@ -76,31 +85,78 @@ export function repoHosts(hosts: HostView[], repo: string): HostView[] {
 /** The hosts (of any channel in the repo) that run exactly this commit — a commit's pins are
  * repo-wide, not channel-scoped, since the repo's hosts all share the one commit log. */
 export function hostsAt(hosts: HostView[], commit: string): HostView[] {
-  return hosts.filter((h) => h.running === commit);
+  return hosts.filter((h) => h.running !== null && stripDirty(h.running) === commit);
 }
 
-/** Hosts whose running commit falls outside the visible `builds` window — named, not invented
- * (brief's "reality check": a host 31 commits behind a 20-row window still shows its behind
- * count; the rail does not try to draw commits older than `/api/builds/recent` returned). */
+/** Hosts running a commit older than the visible `builds` window — named, not invented (brief's
+ * "reality check": a host 31 commits behind a 20-row window still shows its behind count; the
+ * rail does not try to draw commits older than `/api/builds/recent` returned). Only a host the
+ * server says is behind: an unknown commit or distance says nothing about age. */
 export function orphanHosts(hosts: HostView[], repo: string, builds: BuildView[]): HostView[] {
   const shown = new Set(builds.map((b) => b.commit));
-  return repoHosts(hosts, repo).filter((h) => h.running !== null && !shown.has(h.running));
+  return repoHosts(hosts, repo).filter(
+    (h) => h.running !== null && h.running !== "unknown" && (h.behind ?? 0) > 0 && !shown.has(stripDirty(h.running)),
+  );
+}
+
+/** Whether an apply on `channel` of `repo` has to wait: the builder is on its head right now. */
+export function headBuilding(channels: ChannelView[], repo: string, channel: string): boolean {
+  const view = channels.find((c) => (c.repo ?? "default") === repo && c.name === channel);
+  return view?.build?.state === "building" && view.build.commit === view.head;
+}
+
+export type HostProblem = { tone: "bad" | "warn"; text: string };
+
+/** What about a machine should catch the eye in the rail, the worst of it; null when nothing.
+ * A failed apply always does. A workstation that is off is quiet (someone turned it off); a
+ * server that is off is not. */
+export function hostProblem(h: HostView): HostProblem | null {
+  if (h.last_apply?.state === "failed") return { tone: "bad", text: "apply failed" };
+  if (h.online === "off" && h.role !== "workstation") return { tone: "bad", text: "offline" };
+  if (h.last_apply?.state === "skipped") return { tone: "warn", text: "apply skipped" };
+  if (h.online === "agent_unreachable") return { tone: "warn", text: "agent not answering" };
+  return null;
 }
 
 export type BuildKind = "building" | "ok" | "failed" | "cached";
 
-/** A build row's own glyph: building for `channel` right now, failed if any host failed, ok
+/** A channel as `building` and `cached_for` name it (the server's `ChannelKey`): bare for the
+ * repo "default", else "repo:channel". */
+export function channelKey(repo: string, channel: string): string {
+  return repo === "default" ? channel : `${repo}:${channel}`;
+}
+
+export function isBuildingFor(b: BuildView, repo: string, channel: string): boolean {
+  return b.building.includes(channelKey(repo, channel));
+}
+
+/** A channel key for a card that already names `repo`. */
+export function channelLabel(key: string, repo: string | undefined): string {
+  return repo !== undefined && key.startsWith(`${repo}:`) ? key.slice(repo.length + 1) : key;
+}
+
+/** A build row's own glyph: building for this channel right now, failed if any host failed, ok
  * with results, else "cached" (in the history, but the builder has no result for it). */
-export function buildKind(b: BuildView, channel: string): BuildKind {
-  if (b.building.includes(channel)) return "building";
+export function buildKind(b: BuildView, repo: string, channel: string): BuildKind {
+  if (isBuildingFor(b, repo, channel)) return "building";
   if (b.hosts.some((h) => !h.ok)) return "failed";
   if (b.hosts.length > 0) return "ok";
   return "cached";
 }
 
-/** The commits a host is missing: the newest `behind` rows of its repo's history — inside the
- * visible window only (see `orphanHosts`'s note: a host further behind than the window just
- * gets every row this history has, not an invented count). */
-export function missingCommits(builds: BuildView[], repo: string, behind: number): BuildView[] {
-  return repoBuilds(builds, repo).slice(0, Math.max(0, behind));
+/** The builds above the one a host runs, inside the visible window. Not the commits it is
+ * missing: the rows are build results in the order written, not git history. `reachesRunning`
+ * is false when the running commit has no row, so there may be more than are shown. Never more
+ * than `behind`, and none for a host whose commit or distance is unknown. */
+export function newerBuilds(
+  builds: BuildView[],
+  repo: string,
+  host: Pick<HostView, "running" | "behind">,
+): { builds: BuildView[]; reachesRunning: boolean } {
+  const { running, behind } = host;
+  if (running === null || running === "unknown" || behind === null || behind <= 0)
+    return { builds: [], reachesRunning: false };
+  const rows = repoBuilds(builds, repo);
+  const at = rows.findIndex((b) => b.commit === stripDirty(running));
+  return { builds: rows.slice(0, at < 0 ? behind : Math.min(at, behind)), reachesRunning: at >= 0 };
 }

@@ -85,20 +85,23 @@ export function applyBadge(
   }
 }
 
-/** The state of a machine as a whole: `warn` is an agent that does not answer. */
-export type HostTone = ApplyTone | "off" | "warn";
+/** The state of a machine as a whole: `warn` is an agent that does not answer, `unknown` a
+ * machine nothing good can be said of (never applied, or how far behind it is unknown). */
+export type HostTone = ApplyTone | "off" | "warn" | "unknown";
 
 /**
  * The one state that best describes a machine, used by both the summary tiles and the row
  * stripe. A running, failed or skipped apply wins (also on a machine that is off now), then an
- * agent that does not answer, then off; else ok when it runs its channel's newest commit.
+ * agent that does not answer, then off; else ok when it runs its channel's newest commit,
+ * idle when it is behind after an apply that worked, and otherwise unknown.
  */
 export function hostTone(h: HostView): HostTone {
   const t = applyBadge(h.last_apply).tone;
   if (t === "running" || t === "failed" || t === "skipped") return t;
   if (h.online === "agent_unreachable") return "warn";
   if (h.online === "off") return "off";
-  return h.behind === 0 ? "ok" : "idle";
+  if (h.behind === 0) return "ok";
+  return h.behind !== null && h.last_apply?.state === "ok" ? "idle" : "unknown";
 }
 
 /** The one rule for "needs attention": a failed or skipped apply, or an agent not answering. */
@@ -220,6 +223,12 @@ export function hostStatus(
     case "warn":
     case "off":
       return { tone, text: onlineLabel(h, now), behind: null };
+    case "unknown":
+      return {
+        tone,
+        text: h.behind === null ? "Unknown" : applyBadge(h.last_apply).text,
+        behind: h.behind === null ? null : behindLabel(h.behind),
+      };
     default:
       return {
         tone,
@@ -287,6 +296,9 @@ export function fleetCounts(hosts: HostView[]): FleetCounts {
 /** A revision without its `-dirty` suffix. */
 export const stripDirty = (rev: string) => rev.replace(/-dirty$/, "");
 
+/** A host's running revision; null when it has none or its agent could not tell ("unknown"). */
+export const runningRev = (running: string | null) => (running === "unknown" ? null : running);
+
 /** What is notable about a host's checkout; empty when it is clean and running. */
 export function checkoutFlags(
   c: CheckoutStatus,
@@ -296,7 +308,8 @@ export function checkoutFlags(
   if (c.dirty) flags.push({ text: "local changes", warn: true });
   if (c.untracked > 0) flags.push({ text: `${c.untracked} untracked`, warn: false });
   if (c.ahead !== null && c.ahead > 0) flags.push({ text: `${c.ahead} ahead`, warn: true });
-  if (c.head !== null && running !== null && c.head !== stripDirty(running))
+  const rev = runningRev(running);
+  if (c.head !== null && rev !== null && c.head !== stripDirty(rev))
     flags.push({ text: "checkout is not the running system", warn: true });
   return flags;
 }
@@ -316,6 +329,9 @@ export type AuditLine = {
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+/** A list of names as one string; null when there are none. */
+const names = (v: unknown): string | null =>
+  Array.isArray(v) && v.length > 0 ? v.filter((x) => typeof x === "string").join(", ") : null;
 
 export function auditLine(e: AuditEvent): AuditLine {
   const d = (e.details !== null && typeof e.details === "object" && !Array.isArray(e.details)
@@ -340,7 +356,7 @@ export function auditLine(e: AuditEvent): AuditLine {
     }
     case "activation": {
       const trigger = str(d.trigger) ?? "";
-      const rev = str(d.revision);
+      const rev = runningRev(str(d.revision));
       if (trigger.startsWith("apply:"))
         return { icon: "applied", title: `${host} switched to ${rev ? shortRev(rev) : "a new system"}`, meta: "activation · apply" };
       const who = str(d.sudo_user);
@@ -356,6 +372,42 @@ export function auditLine(e: AuditEvent): AuditLine {
       const repo = str(d.repo);
       const named = repo !== null ? `${repo}:${channel}` : channel;
       return { icon: "promote", title: `${named} moved to ${commit ? shortRev(commit) : "?"}`, meta: `promote · ${e.actor}` };
+    }
+    case "update": {
+      const result = str(d.result) ?? "";
+      const commit = str(d.commit);
+      const on = str(d.host);
+      return {
+        icon: result.endsWith("-failed") ? "failed" : "other",
+        title: `Update of ${str(d.input) ?? "?"}: ${updateResultLabel(result).toLowerCase()}`,
+        meta: ["update", commit ? shortRev(commit) : null, on].filter((x): x is string => !!x).join(" · "),
+      };
+    }
+    case "build-retry": {
+      const commit = str(d.commit);
+      return {
+        icon: "other",
+        title: `Build of ${commit ? shortRev(commit) : "?"} retried`,
+        meta: [e.actor, names(d.hosts)].filter((x): x is string => !!x).join(" · "),
+      };
+    }
+    case "apply-refused":
+    case "promote-refused": {
+      const commit = str(d.commit);
+      const short = commit ? shortRev(commit) : "?";
+      const channel = str(d.channel) ?? "channel";
+      const repo = str(d.repo);
+      const named = repo !== null && repo !== "default" ? `${repo}:${channel}` : channel;
+      const failed = names(d.failed_hosts);
+      const why = str(d.reason) ?? (failed ? `build failed on ${failed}` : str(d.error));
+      return {
+        icon: "failed",
+        title:
+          e.kind === "promote-refused"
+            ? `Promote of ${short} to ${named} refused`
+            : `Apply of ${short} on ${e.host ?? named} refused`,
+        meta: [e.actor, why].filter((x): x is string => !!x).join(" · "),
+      };
     }
     default:
       return { icon: "other", title: e.host ? `${e.kind} on ${e.host}` : e.kind, meta: e.actor };

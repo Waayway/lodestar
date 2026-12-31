@@ -2,7 +2,7 @@
 // (reconnect with backoff, stopping on 403).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, applyHost, getAudit, getSnapshot, isForbidden, promote } from "@/connection/client";
-import { BACKOFF_START_MS, connectFeed, type FeedStatus, nextBackoff } from "@/connection/feed";
+import { BACKOFF_START_MS, connectFeed, type FeedStatus, nextBackoff, SILENCE_LIMIT_MS } from "@/connection/feed";
 
 function stubFetch() {
   const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
@@ -123,5 +123,41 @@ describe("connectFeed access check", () => {
     await FakeSocket.all[1].onclose!();
     expect(isForbidden).toHaveBeenCalledTimes(1);
     stop();
+  });
+});
+
+describe("connectFeed silence", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    FakeSocket.all = [];
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("location", { protocol: "http:", host: "lodestar.test" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("replaces an open socket that has gone silent, but not one that keeps talking", () => {
+    const statuses: FeedStatus["kind"][] = [];
+    const onMessage = vi.fn();
+    const stop = connectFeed({ onMessage, onStatus: (s) => statuses.push(s.kind) });
+    const first = FakeSocket.all[0];
+    const closed = vi.spyOn(first, "close");
+    first.onopen!();
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(SILENCE_LIMIT_MS - 1000);
+      first.onmessage!({ data: "{}" });
+    }
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(onMessage).toHaveBeenCalledTimes(5);
+
+    vi.advanceTimersByTime(SILENCE_LIMIT_MS);
+    expect(closed).toHaveBeenCalled();
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(statuses).toEqual(["connecting", "live", "connecting"]);
+    stop();
+    vi.advanceTimersByTime(SILENCE_LIMIT_MS * 2);
+    expect(FakeSocket.all).toHaveLength(2);
   });
 });

@@ -181,6 +181,12 @@ pkgs.testers.runNixOSTest {
         body, code = out.strip().rsplit("\n", 1)
         return int(code), body
 
+    def apply_client():
+        out = manager.succeed(
+            "curl -s --max-time 900 -X POST -H 'X-Lodestar: 1' localhost:8080/api/hosts/client/apply"
+        )
+        return json.loads(out)["apply_id"]
+
     def applies_on_client():
         return client.succeed("ls /var/lib/lodestar-agent/applies/ 2>/dev/null | grep -c '\\.json$' || true").strip()
 
@@ -318,9 +324,10 @@ pkgs.testers.runNixOSTest {
         mtime = manager.succeed(f"stat -c %Y.%y {result_file(head1)}")
         logins = ssh_logins()
         assert logins > 0, logins
+        # The channel route skips a machine that already runs the head; the host route does not.
         code, body = apply_channel()
-        assert code == 202, (code, body)
-        wait_applied(json.loads(body)["apply_ids"]["client"], timeout=120)
+        assert code == 202 and json.loads(body)["apply_ids"] == {}, (code, body)
+        wait_applied(apply_client(), timeout=120)
         assert manager.succeed(f"stat -c %Y.%y {result_file(head1)}") == mtime
         assert ssh_logins() == logins, (ssh_logins(), logins)
 

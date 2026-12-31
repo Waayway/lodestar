@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Fleet state: how feed messages change the snapshot, the promote candidate refresh (newest
-// answer wins) and the debounced audit refresh. Drives ConnectionProvider through a fake
+// Fleet state: how feed messages change the snapshot, the refetch of repos and the promote
+// candidate (newest answer wins) and the debounced audit refresh. Drives ConnectionProvider through a fake
 // WebSocket and a fake fetch.
 import { act, cleanup, render } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,8 @@ import type { Snapshot } from "@/bindings/Snapshot";
 import type { WsMessage } from "@/bindings/WsMessage";
 import { AUDIT_LIMIT, ConnectionProvider, reduceSnapshot } from "@/connection/ConnectionProvider";
 import { useAudit, useFleet } from "@/connection/hooks";
-import { host, me } from "./helpers";
+import { PageShell } from "@/components/layout/PageShell";
+import { fakeActions, host, me, withActions } from "./helpers";
 
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
   hosts: [host({ name: "desktop" })],
@@ -42,11 +43,12 @@ describe("reduceSnapshot", () => {
     expect(added.hosts.map((h) => h.name)).toEqual(["a", "b", "c"]);
     expect(s.hosts).toHaveLength(2); // not mutated
   });
-  it("replaces channels and the candidate, keeping the rest", () => {
+  it("replaces channels, then repos and the candidate, keeping the rest", () => {
     const s = snap();
     const ch: ChannelView[] = [{ name: "unstable", head: null, head_subject: null, build: null }];
     expect(reduceSnapshot(s, { type: "channels", data: ch })).toEqual({ ...s, channels: ch });
-    expect(reduceSnapshot(s, { type: "candidate", data: "c".repeat(40) })).toEqual({
+    const next = snap({ hosts: [], promote_candidate: "c".repeat(40) });
+    expect(reduceSnapshot(s, { type: "refetched", data: next, gone: [] })).toEqual({
       ...s,
       promote_candidate: "c".repeat(40),
     });
@@ -141,10 +143,39 @@ describe("ConnectionProvider", () => {
     { name: "stable", head: s.repeat(40), head_subject: null, build: null },
   ];
 
-  it("asks for the candidate when heads change, and keeps only the newest answer", async () => {
-    await send({ type: "snapshot", data: snap({ channels: heads("a", "b") }) });
+  const repo = (state: string, promote_candidate: string | null) => ({
+    name: "default",
+    hosts: 1,
+    state,
+    heads: {},
+    promote: { from: "unstable", to: "stable" },
+    promote_candidate,
+  });
+
+  it("refetches repo state and the candidate even when no head moved", async () => {
+    await send({
+      type: "snapshot",
+      data: snap({ channels: heads("a", "b"), repos: [repo("ok", "a".repeat(40))], promote_candidate: "a".repeat(40) }),
+    });
     await send({ type: "channels_updated", data: heads("a", "b") });
-    expect(snapshotRequests).toHaveLength(0); // same heads: nothing to ask
+    expect(snapshotRequests).toHaveLength(1);
+    snapshotRequests[0].resolve(snap({ repos: [repo("eval failed: boom", null)] }));
+    await flush();
+    expect(seen.snapshot!.promote_candidate).toBeNull();
+    expect(seen.snapshot!.repos).toEqual([repo("eval failed: boom", null)]);
+  });
+
+  it("drops a host the server no longer lists, but not one added meanwhile", async () => {
+    await send({ type: "snapshot", data: snap({ hosts: [host({ name: "desktop" }), host({ name: "old" })] }) });
+    await send({ type: "channels_updated", data: heads("a", "b") });
+    await send({ type: "host_updated", data: host({ name: "new" }) });
+    snapshotRequests[0].resolve(snap({ hosts: [host({ name: "desktop" })] }));
+    await flush();
+    expect(seen.snapshot!.hosts.map((h) => h.name)).toEqual(["desktop", "new"]);
+  });
+
+  it("keeps only the newest answer", async () => {
+    await send({ type: "snapshot", data: snap({ channels: heads("a", "b") }) });
     await send({ type: "channels_updated", data: heads("c", "b") });
     await send({ type: "channels_updated", data: heads("d", "b") });
     expect(snapshotRequests).toHaveLength(2);
@@ -180,5 +211,20 @@ describe("ConnectionProvider", () => {
     expect(auditRequests).toHaveLength(2);
     await advance(5000);
     expect(auditRequests).toHaveLength(2);
+  });
+});
+
+describe("a page that lost its connection", () => {
+  it("says what it shows may be out of date", () => {
+    const show = (feed: "live" | "waiting") =>
+      render(
+        withActions(fakeActions(), <PageShell route="fleet" loading="Loading">{() => <p>machines</p>}</PageShell>, {
+          snapshot: snap(),
+          feed: feed === "live" ? { kind: "live" } : { kind: "waiting", retryAt: 0 },
+        }),
+      );
+    expect(show("live").container.textContent).not.toContain("out of date");
+    cleanup();
+    expect(show("waiting").container.textContent).toContain("may be out of date");
   });
 });

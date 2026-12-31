@@ -56,7 +56,14 @@ export function PageShell({
                 <EmptyState title={loading} />
               )
             ) : (
-              children(snap)
+              <>
+                {feed.kind !== "live" && (
+                  <p role="status" className="bg-bad-soft text-bad m-0 rounded-md px-3 py-2 text-[12.5px]">
+                    Not connected to the server: what you see may be out of date.
+                  </p>
+                )}
+                {children(snap)}
+              </>
             )}
           </main>
         </div>

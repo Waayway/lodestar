@@ -108,6 +108,7 @@ export const hostStyle: Record<HostTone, Tone | null> = {
   warn: "warn",
   off: "neutral",
   idle: null,
+  unknown: null,
 };
 
 /**
@@ -122,6 +123,7 @@ export const hostStatusStyle: Record<HostTone, StateStyle & { icon: Icon }> = {
   off: { tone: "neutral", icon: Off },
   ok: { tone: "ok", icon: Applied },
   idle: { tone: "ok", icon: Applied },
+  unknown: { tone: "neutral", icon: Idle },
 };
 
 /**

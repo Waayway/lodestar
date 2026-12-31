@@ -8,6 +8,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { Section } from "@/components/layout/Section";
 import { InspectorPane } from "@/components/rail/InspectorPane";
 import { RailPane } from "@/components/rail/RailPane";
+import { RepoAlert } from "@/components/rail/RepoAlert";
 import { useAudit, useRecentBuilds, useUpdates } from "@/connection/hooks";
 import { Audit } from "@/icons";
 import { cn } from "@/lib/cn";
@@ -19,6 +20,7 @@ import {
   repoBuilds,
   repoHosts,
   repoNames,
+  repoState,
   resolveRepo,
 } from "@/lib/rail";
 import { goToFleet, useFleetRoute } from "@/lib/railRoute";
@@ -30,7 +32,10 @@ import { useNow } from "@/lib/time";
  * old Channels/Machines sections; Audit and tracked software stay below, unscoped to a channel.
  */
 export function DashboardPage() {
-  const { view: builds } = useRecentBuilds();
+  const { view: builds, error } = useRecentBuilds();
+  // Said instead of the history until it is there: an empty list would read as "no builds".
+  const historyNote =
+    builds !== null ? null : error === null ? "Loading build history" : `Can't load the build history, retrying: ${error}`;
   const audit = useAudit();
   const updates = useUpdates();
   const now = useNow(15_000);
@@ -38,7 +43,7 @@ export function DashboardPage() {
     <PageShell route="fleet" loading="Loading machines" after={<ApplyLogSheet now={now} />}>
       {(snap) => (
         <>
-          <FleetRail snap={snap} builds={builds?.builds ?? []} now={now} />
+          <FleetRail snap={snap} builds={builds?.builds ?? []} historyNote={historyNote} now={now} />
           {updates !== null && updates.software.length > 0 && <UpdatesCard updates={updates} now={now} />}
           <Section title="Audit" icon={Audit}>
             <AuditList events={audit} now={now} />
@@ -51,7 +56,17 @@ export function DashboardPage() {
 
 /** Resolves which (repo, channel) the route names (falling back to the snapshot's default) and
  * renders the rail + inspector for it, with a repo switcher above when there is more than one. */
-function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[]; now: number }) {
+function FleetRail({
+  snap,
+  builds,
+  historyNote,
+  now,
+}: {
+  snap: Snapshot;
+  builds: BuildView[];
+  historyNote: string | null;
+  now: number;
+}) {
   const route = useFleetRoute();
   const repos = repoNames(snap);
   const fallback = defaultRepoChannel(snap);
@@ -62,8 +77,17 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
       : repo !== undefined
         ? defaultChannelOfRepo(snap, repo)
         : null;
+  // Every failing repo, not only the one shown: one with no host list has no channel to open.
+  const alerts = repos.map((name) => (
+    <RepoAlert key={name} repo={resolveRepo(snap, name)} named={repos.length > 1} />
+  ));
   if (repo === undefined || channel === null || channel === undefined)
-    return <EmptyState title="No channels yet." />;
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        {alerts}
+        <EmptyState title="No channels yet." />
+      </div>
+    );
 
   const repoView = resolveRepo(snap, repo);
   const channels = channelsOfRepo(snap, repo);
@@ -74,16 +98,19 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
   return (
     <div className="flex flex-col gap-3">
       {repos.length > 1 && <RepoSwitcher snap={snap} repos={repos} active={repo} />}
-      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
+      {alerts}
+      <div className="flex min-w-0 flex-col gap-3 min-[900px]:flex-row min-[900px]:items-start">
         <RailPane
           repo={repo}
           channel={channel}
           channels={channels}
           channelView={channelView}
           builds={repoBuildsList}
+          historyNote={historyNote}
           hosts={hosts}
           pair={repoView.promote}
           candidate={repoView.promote_candidate}
+          promoteBlocked={repoView.promote_blocked}
           selection={route.selection}
           now={now}
           hidden={route.selection.kind !== "none"}
@@ -94,9 +121,9 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
           pair={repoView.promote}
           hosts={hosts}
           builds={repoBuildsList}
+          historyNote={historyNote}
           selection={route.selection}
           now={now}
-          hidden={route.selection.kind === "none"}
         />
       </div>
     </div>
@@ -107,17 +134,17 @@ function FleetRail({ snap, builds, now }: { snap: Snapshot; builds: BuildView[];
  * channel (its promote target, else its first). */
 function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]; active: string }) {
   return (
-    <div role="tablist" aria-label="Repo" className="flex gap-1.5">
+    <div role="group" aria-label="Repo" className="flex gap-1.5">
       {repos.map((name) => {
         const channel = defaultChannelOfRepo(snap, name);
-        const state = resolveRepo(snap, name).state;
+        const state = repoState(resolveRepo(snap, name).state);
         return (
           <button
             key={name}
             type="button"
-            role="tab"
-            aria-selected={name === active}
+            aria-pressed={name === active}
             data-repo={name}
+            disabled={channel === null}
             onClick={() => channel !== null && goToFleet(name, channel)}
             className={cn(
               "rounded-full border px-2.5 py-1 text-[11.5px] font-semibold",
@@ -125,9 +152,9 @@ function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]
             )}
           >
             {name}
-            {state !== "ok" && (
+            {state !== null && (
               <span data-repo-state className="text-warn ml-1.5 font-normal normal-case">
-                {state}
+                {state.summary}
               </span>
             )}
           </button>

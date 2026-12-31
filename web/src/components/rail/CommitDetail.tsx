@@ -12,7 +12,8 @@ import { StuckWarning } from "@/components/builds/StuckWarning";
 import { Button } from "@/components/ui/button";
 import { useBuildProgress } from "@/connection/hooks";
 import { Applied, Failed, Log } from "@/icons";
-import { hostsAt } from "@/lib/rail";
+import { onlineLabel, shortRev } from "@/lib/format";
+import { hostsAt, isBuildingFor } from "@/lib/rail";
 import { goToFleet } from "@/lib/railRoute";
 import { ago } from "@/lib/time";
 
@@ -21,6 +22,7 @@ export function CommitDetail({
   channel,
   commit,
   build,
+  historyNote,
   hosts,
   now,
 }: {
@@ -28,15 +30,18 @@ export function CommitDetail({
   channel: string;
   commit: string;
   build: BuildView | null;
+  historyNote: string | null;
   hosts: HostView[];
   now: number;
 }) {
   const pinned = hostsAt(hosts, commit);
-  const building = build !== null && build.building.includes(channel);
+  const building = build !== null && isBuildingFor(build, repo, channel);
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="m-0 text-[15px] font-semibold">{build?.subject ?? "Commit not in the mirror"}</h1>
+        <h2 className="m-0 text-[15px] font-semibold">
+          {build?.subject ?? (historyNote === null ? "Commit not in the mirror" : `Commit ${shortRev(commit)}`)}
+        </h2>
         <div className="text-faint mt-1 flex flex-wrap items-center gap-2 text-[12px]">
           <CommitHash rev={commit} className="bg-transparent px-0 py-0 text-[12px]" />
           <span>·</span>
@@ -50,7 +55,7 @@ export function CommitDetail({
         </div>
       </div>
       {build === null ? (
-        <p className="text-muted text-[13px]">Commit not found in this channel's visible history.</p>
+        <p className="text-muted text-[13px] break-words">{historyNote ?? "Commit not found in this channel's visible history."}</p>
       ) : building ? (
         <BuildProgressBlock commit={commit} now={now} />
       ) : (
@@ -69,7 +74,7 @@ export function CommitDetail({
                 >
                   {h.name}
                 </button>
-                <span className="text-faint text-[11.5px]">{ago(h.last_seen ?? now, now)}</span>
+                <span className="text-faint text-[11.5px]">{onlineLabel(h, now)}</span>
               </li>
             ))}
           </ul>

@@ -23,8 +23,8 @@ attention") the way `docs/style-guide.md`'s own `view-sub` line always has.
 Rail ships **one palette**: a light register, the mirror image of Control Room's dark-only
 choice. The three blocks in `tokens.css` carry the same values, kept that way (as Control
 Room did for a light palette) so a dark Rail palette can be dropped in later. The theme
-mechanism (`<html data-theme>` over `prefers-color-scheme`, `lib/theme.ts`) and the theme
-toggle are unchanged.
+mechanism (`<html data-theme>` over `prefers-color-scheme`, `lib/theme.ts`) is kept; the theme
+toggle is not shown until there is a dark palette for it to switch to.
 
 ## Colour tokens
 
@@ -56,11 +56,14 @@ still works); only their *values* — and a handful of new tokens Rail needs —
 | `--hetzner`, `--nix`, `--stable`, `--unstable` | `#64686d`-ish (neutral) | Rail keeps role/location/channel as plain text, never a tinted chip — these stay neutral ink tones, not a colour code |
 | `--btn-bg` / `--btn-fg` / `--btn-line` | `#a8440f` / `#ffffff` / `#a8440f` | Solid button |
 | `--log-bg` | `#14171b` | The one deliberately dark surface: the log pane |
-| `--log-fg` / `--log-ink-dim` | `#cdd3da` / `#767d87` | Log text, dimmer line numbers |
+| `--log-fg` / `--log-ink-dim` | `#cdd3da` / `#868d97` | Log text, dimmer line numbers |
 | `--log-phase` / `--log-cmd` | `#e3b24f` | Phase marker lines in the log |
 | `--log-error` / `--log-ok` | `#ff8f80` / `#7cd198` | Error / success lines in the log |
 | `--log-border` | `#2a2f36` | Rules inside the log pane |
 | `--overlay` | `rgba(10,10,10,.35)` | Behind dialogs and the sheet |
+
+The live log panel's toolbar and "Jump to latest" sit on `--panel`, since the page's button
+colours cannot be read on `--log-bg`; text drawn on the log uses the `--log-*` tokens only.
 
 Rail is flat paper, not Control Room's instrument-grid console, so the `<html>` background
 texture (the old `--grid` token drove it) was removed rather than recoloured.
@@ -119,7 +122,7 @@ are `ok`, `info`, `warn`, `bad`, `accent` and `neutral` (muted text on a chip).
 | Building | `info` on `info-soft` | `Building` (rotate-cw, spins) | "Applying" |
 | Skipped | `warn` on `warn-soft` | `Skipped` (pen-line) | "Skipped: local changes in /path", ... |
 | Failed | `bad` on `bad-soft` | `Failed` (circle-x) | "Build failed (exit 1)", "Failed" |
-| Never applied / idle | `muted` on `chip` | `Idle` (circle-dashed) | "Never applied", "Idle" |
+| Never applied / idle / unknown | `muted` on `chip` | `Idle` (circle-dashed) | "Never applied", "Idle", "Unknown" |
 | Online | `ok` dot with an `ok-soft` ring | none | "Online" |
 | Agent not answering | `warn` | `Unreachable` (wifi-off) | "Agent not answering" |
 | Off | `muted` | `Off` (power) | "Off · last seen 2h ago", "Off" |
@@ -153,9 +156,10 @@ order the mockup sets — what is happening or broken beats where the machine st
 | 3 | the last apply was skipped | `warn` badge, "Skipped: …" |
 | 4 | the agent does not answer | `warn` badge, "Agent not answering" |
 | 5 | the machine is off | muted text, not a badge: "Off · last seen 2h ago" |
-| 6 | nothing is wrong | `ok` badge, "Up to date" at 0 behind, else "Applied" |
+| 6 | nothing is wrong | `ok` badge, "Up to date" at 0 behind, "Applied" when behind after an apply that worked |
+| 7 | nothing good is known | `neutral` badge: "Never applied" (behind, no apply), "Unknown" (distance unknown) |
 
-Only case 6 carries the quiet `--faint` mono sub-note "11 behind"; anything wrong says the
+Only cases 6 and 7 carry the quiet `--faint` mono sub-note "11 behind"; anything wrong says the
 wrong thing instead of how far behind it is. Off is deliberately the one case that is not a
 badge: a machine someone turned off is not asking for attention.
 
@@ -222,13 +226,14 @@ Components take typed props (types from `bindings/`); data and actions come only
 - **Dialog** (+ `Content`, `Header`, `Title`, `Description`, `Footer`, `Close`, `Trigger`),
   **Sheet** (`side`), **Tooltip** (`TooltipProvider` in `App`), **Table** (`boxClassName`
   for the scrolling box; the header sits on `panel-2`, rows get solid `--line` rules and a
-  `panel-2` hover), **Toaster** (follows the resolved theme).
+  `panel-2` hover), **Toaster** (always Sonner's `light` theme: its dark text cannot be read on the white panel).
 
 ### `brand/`
 
 - **Logo** `{ children? }`: the star mark on an accent square and the wordmark in Plex Sans 600
   (`h1`); `children` is the small line under it. **StarMark** `{ className? }`.
-- **ThemeToggle**: three icon buttons (system / light / dark) with `aria-pressed`.
+- **ThemeToggle**: three icon buttons (system / light / dark) with `aria-pressed`. On no page
+  until a dark palette exists.
 - **ThemeProvider**: holds the choice, sets `<html data-theme>`, tracks the system.
 
 ### `rail/`
@@ -237,39 +242,48 @@ The fleet view itself (`DashboardPage`): the commit rail (left) and its inspecto
 one selected (repo, channel) at a time — "the commit is the unit" (`DIRECTION.md`). Data comes
 from the existing `/api/builds/recent` (`useRecentBuilds`) and the snapshot; no new endpoint.
 Selection lives in the URL hash (`lib/railRoute`), so a commit or machine is linkable and
-back-able; below 900 px the two panes become a list → detail stack (CSS only, same breakpoint
-`HostTable` already uses).
+back-able; below 900 px the panes stack (CSS only, same breakpoint `HostTable` already uses):
+the rail with the machine list under it, and a selection's detail in place of both.
 
 - **RailPane** `{ repo, channel, channels, channelView, builds, hosts, pair, candidate,
   selection, now, hidden }`: the channel switch (`ChannelSwitcher`), the head commit and its
-  live build state (a pulsing row linking to the commit), failed/offline machines as loud rows,
+  live build state (a pulsing row linking to the commit), a row per machine that needs a look
+  (`hostProblem`: `bad` for a failed apply, even on a machine that is off, and for an off server;
+  `warn` for a skipped apply or a silent agent; an off workstation has none),
   the scrollable commit history (`CommitRow` each), an orphans note for a host whose running
   commit is outside the visible window, and a promote foot (`PromoteDialog`) when the repo has
   a candidate. `hidden` CSS-hides it below 900 px once something is selected (mobile's detail
   view).
 - **CommitRow** `{ build: BuildView, kind: BuildKind, pinned, selected, now, onSelect }`: one
-  commit — glyph (building/ok/failed/cached), short hash, subject, its pinned machines (loud
-  when offline or failed), age. Shared by the rail's own list and a machine's "missing commits"
+  commit — glyph (building/ok/failed/cached), short hash, subject, its pinned machines (in
+  the tone of `hostProblem`), age. Shared by the rail's own list and a machine's "newer builds"
   list (`MachineDetail`).
-- **ChannelSwitcher** `{ channels, active, repo }`: a tab per channel in the repo; hidden with
-  only one.
+- **RepoAlert** `{ repo, named }`: for a repo whose state is not `ok`, a `warn` alert above the
+  rail saying which machine list is shown, with the full error behind "Show the error"; the
+  repo switch carries only the short state ("eval failed", "no host list").
+- **ChannelSwitcher** `{ channels, active, repo }`: a toggle (`aria-pressed`) per channel in the
+  repo; hidden with only one. The repo switch above the rail is the same kind of group.
 - **ChannelApplyPrimary** `{ channel, repo?, hosts }`: the one filled primary on the fleet
-  screen, "Apply newest · N behind" (`applyChannel`). Rendered once in the inspector's header
+  screen, "Apply newest · N machines" counting the channel's machines that are not 0 behind
+  ("All up to date", disabled, when there are none). It opens a confirmation listing them and
+  sends exactly those names (`applyChannel`). Rendered once in the inspector's header
   and a second, small copy in the rail head that only shows below 900 px, so the button stays
-  reachable when the inspector itself does not mount (nothing selected, mobile).
-- **InspectorPane** `{ repo, channel, pair, hosts, builds, selection, now, hidden }`: nothing
+  reachable above the commit list when the inspector's header is hidden (below 900 px).
+- **InspectorPane** `{ repo, channel, pair, hosts, builds, selection, now }`: nothing
   selected shows the channel's Machines section (`GroupToggle` + `HostTable`, repo-wide — every
   channel's hosts together, as the table always has); a commit selected shows `CommitDetail`; a
-  machine selected shows `MachineDetail`; either carries a "← back to …" link (load-bearing on
-  mobile, where this pane only mounts once something is selected).
+  machine selected shows `MachineDetail`; either carries a "← back to …" link (load-bearing below
+  900 px, where the detail takes the rail's place). There the header (title, count, apply) is
+  hidden, since the rail head carries it, and an opened detail is scrolled into view.
 - **CommitDetail** `{ repo, channel, commit, build, hosts, now }`: a live build (`PhaseStepper`,
   `HostStateChips`, `StuckWarning`, `BuildLogPanel` behind "Show live log" — reused from
   `builds/`, not reimplemented) for the commit building now, else each host's recorded result
   (store path, or a failed host's log behind `<details>`), then the machines pinned at that
   commit.
 - **MachineDetail** `{ repo, channel, host, builds, now }`: status (`RunningInfo`,
-  `BehindCount`, `OnlineState`, `LastApplyInfo`, `ActivationLine`), the exact commits it is
-  missing (`CommitRow`, not just a count), tracked versions (`VersionsCell`) and the one primary
+  `BehindCount`, `OnlineState`, `LastApplyInfo`, `ActivationLine`), the builds newer than what
+  it runs (`CommitRow`; build results, not git history, so with the running commit outside them
+  the heading gives both numbers), tracked versions (`VersionsCell`) and the one primary
   action (`HostActions`).
 
 ### `fleet/`
@@ -288,9 +302,10 @@ inspector's machine table, not a sentence.
   no head says "no head". Channels outside the pair follow after a separator. Not on the Fleet
   page today (the rail's own `ChannelSwitcher` + `ChannelApplyPrimary` + `PromoteDialog` cover
   that ground); kept as a primitive other surfaces can still reach for.
-- **PromoteDialog** `{ candidate, pair: PromoteChannels, channels }` (`PromoteDialog.tsx`):
-  the strip's Promote button and the confirmation behind it, which pins the commit it showed
-  when it opened.
+- **PromoteDialog** `{ candidate, pair: PromoteChannels, channels, repo?, blocked? }`
+  (`PromoteDialog.tsx`): the Promote button and the confirmation behind it, which pins the
+  commit it showed when it opened. With `blocked` (`RepoView.promote_blocked`) the button is
+  disabled and the reason is written under it.
 - **HostTable** `{ hosts, now, promote, mode: GroupMode }`: every machine in sections
   (`groupHosts(hosts, mode)`), each section by channel then name, empty sections left out.
   `"status"` sections are "needs attention", "updating", "off", "ok"; `"type"` sections are
@@ -322,10 +337,11 @@ inspector's machine table, not a sentence.
   the actions full width at the bottom; the same state stripe.
 - **HostParts** (`fleet/HostParts.tsx`): the pieces both layouts are built from, so they
   can't drift apart: `MachineIdentity` (the `MachineKindIcons` cluster, then the name, never
-  broken, with its `ChannelPill` beside it), `MachineKindIcons` (role/location/darwin-apple
+  broken and a link to the machine, with its `ChannelPill` beside it), `MachineKindIcons` (role/location/darwin-apple
   per `ICONS_ADDENDUM.md`, always `text-faint`), `HostStatus`, `RunningInfo`, `LastApplyInfo`,
-  `ActivationLine`, `HostActions` (`wide` for cards; holds the "Sending" state) and
-  `hostStripe`.
+  `ActivationLine`, `HostActions` (`wide` for cards; holds the "Sending" state; its apply is a
+  bordered muted `ghost` in rows and cards, and filled only with `primary`, on a machine's own
+  view while it is not up to date) and `hostStripe`.
 - **StatusBadge** `{ apply: ApplyRecord | null, flakePath? }`: one apply's state on its own
   (the log sheet). A machine's row uses `HostStatus`, which folds the apply, the online state
   and how far behind into one line.
@@ -358,10 +374,11 @@ inspector's machine table, not a sentence.
 ### `layout/`
 
 - **PageHeader** `{ feed, viewer, session, hostCount }`: logo left; live pill, viewer, an
-  outline `Log out` button and theme toggle right. **DemoBanner** above everything in demo mode.
+  outline `Log out` button right. **DemoBanner** above everything in demo mode.
 - **NavTabs** `{ route, downCount, fleet? = true }`: the Fleet, Builds and Services tabs under
   the header; Services carries a `bad` chip with the number of down services.
-- **PageShell** `{ route, loading, children }`: the frame the pages share.
+- **PageShell** `{ route, loading, children }`: the frame the pages share. With a snapshot but
+  no live feed it says above the page that what is shown may be out of date.
 - **Section** `{ title, icon?, label?, actions?, children }`: a small, quiet sentence-case
   heading with a rule to the right edge (Rail's `section.block h2`, not Control Room's
   uppercase instrument label); `actions` is a control at the right end of the heading row,
@@ -369,6 +386,8 @@ inspector's machine table, not a sentence.
   inside a card.
 - **EmptyState** `{ title, children? }`: dashed box, muted text.
 - **ErrorState** `{ title, icon?, tone? = "bad", children? }`; `role="alert"`.
+- **ErrorBoundary** `{ children }`: around the pages; a page that throws while rendering shows
+  an `ErrorState` and a Reload button instead of nothing, and is tried again on navigation.
 
 ## Three states
 
@@ -390,10 +409,11 @@ hands it `{ disabled, title }` from `useActPermission()`.
   inspector, the updates card (only when software is tracked), Audit. The apply log opens as a
   sheet from the right. A tab bar (Fleet, Builds, Services) sits under the header.
 - Rail + inspector: side by side from 900 px (rail a fixed ~380 px, inspector flexes); below
-  that, whichever one the current selection calls for fills the screen, with a back link out of
-  the inspector.
+  that, the rail with the machines under it, or the selected commit or machine with a back
+  link.
 - The inspector's own Machines table: a four-column table from 900 px with no minimum width, a
-  list of stacked cards below. Neither the page nor the table scrolls sideways at any width.
+  list of stacked cards below. Under 1000 px a row's idle "Apply newest" is its icon alone
+  (the words stay for screen readers and the tooltip), so the table fits. Neither the page nor the table scrolls sideways at any width.
 
 ## Motion and accessibility
 
@@ -410,8 +430,8 @@ hands it `{ disabled, title }` from `useActPermission()`.
   may not carry a fact the reader cannot get elsewhere.
 - Theme: `prefers-color-scheme` unless the toggle set `data-theme`; the choice is kept in
   `localStorage` (`lodestar.theme`). A small inline script in `web/index.html` applies a stored
-  choice before the CSS paints. Control Room is one palette, so the toggle currently changes
-  nothing visible; it is kept for a light palette later.
+  choice before the CSS paints. Rail is one palette, so the toggle is hidden; the mechanism is
+  kept for a dark palette later.
 
 ## Do and don't
 

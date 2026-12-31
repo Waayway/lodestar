@@ -9,7 +9,7 @@ import { CommitHash } from "@/components/fleet/CommitHash";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useActions } from "@/connection/hooks";
+import { useActions, useFleet } from "@/connection/hooks";
 import { Apple, Apply, Cloud, Home, Log, Queued, Server, Workstation } from "@/icons";
 import { cn } from "@/lib/cn";
 import {
@@ -22,9 +22,12 @@ import {
   hostTone,
   locationLabel,
   osBrand,
+  runningRev,
   shortRev,
   stripDirty,
 } from "@/lib/format";
+import { headBuilding } from "@/lib/rail";
+import { fleetHash } from "@/lib/railRoute";
 import { ago, durationLabel } from "@/lib/time";
 import { hostStatusStyle, hostStyle, toneStripe } from "@/lib/tones";
 
@@ -61,14 +64,19 @@ export function Sub({ className, children }: { className?: string; children: Com
   return <div className={cn("text-muted mt-[3px] text-xs", className)}>{children}</div>;
 }
 
-/** The machine-kind cluster, the name (never broken) and its channel. */
+/** The machine-kind cluster, the name (never broken, a link to the machine) and its channel. */
 export function MachineIdentity({ host: h, channelRole }: { host: HostView; channelRole: ChannelRole }) {
   return (
     <div className="flex items-center gap-2">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <MachineKindIcons host={h} />
-          <span className="font-bold whitespace-nowrap">{h.name}</span>
+          <a
+            href={fleetHash(h.repo ?? "default", h.channel, { kind: "machine", name: h.name })}
+            className="text-fg hover:text-accent font-bold whitespace-nowrap"
+          >
+            {h.name}
+          </a>
           <ChannelPill name={h.channel} role={channelRole} className="px-1.5 py-px text-[10px]" />
         </div>
       </div>
@@ -136,13 +144,14 @@ export function HostStatus({ host: h, now }: { host: HostView; now: number }) {
 export function RunningInfo({ host: h }: { host: HostView }) {
   const c = h.checkout;
   const flags = c ? checkoutFlags(c, h.running) : [];
+  const running = runningRev(h.running);
   return (
     <>
-      {h.running === null ? (
+      {running === null ? (
         <span className="text-muted">unknown</span>
       ) : (
         <div className="flex items-center gap-1.5">
-          <CommitHash rev={stripDirty(h.running)} />
+          <CommitHash rev={stripDirty(running)} />
           {h.running_dirty && (
             <span className="bg-warn-soft text-warn rounded-full px-1.5 py-px text-[11px] font-semibold">
               dirty
@@ -207,11 +216,26 @@ export function LastApplyInfo({ host: h, now }: { host: HostView; now: number })
   );
 }
 
-/** Show the last apply's log, and apply newest. `wide` stretches the apply button (cards). */
-export function HostActions({ host: h, wide = false }: { host: HostView; wide?: boolean }) {
+/**
+ * Show the last apply's log, and apply newest. `wide` stretches the apply button (cards).
+ * In a list of machines it is a quiet ghost button; `primary` (a machine's own view) fills it
+ * while the machine is not up to date.
+ */
+export function HostActions({
+  host: h,
+  wide = false,
+  primary = false,
+}: {
+  host: HostView;
+  wide?: boolean;
+  primary?: boolean;
+}) {
   const { applyHost, showLog } = useActions();
+  const { snapshot } = useFleet();
   const [sending, setSending] = useState(false);
   const applying = h.last_apply?.state === "running";
+  // The server answers an apply only once the head is built; darwin hosts are never built.
+  const waits = h.os !== "darwin" && headBuilding(snapshot?.channels ?? [], h.repo ?? "default", h.channel);
   async function apply() {
     setSending(true);
     try {
@@ -237,14 +261,17 @@ export function HostActions({ host: h, wide = false }: { host: HostView; wide?: 
         {(gate) => (
           <Button
             size="sm"
-            variant={h.behind === 0 ? "outline" : "default"}
+            variant={!primary ? "ghost" : h.behind === 0 ? "outline" : "default"}
             disabled={sending || applying || gate.disabled}
-            title={gate.title}
+            title={gate.title ?? "Apply newest"}
             onClick={gate.disabled ? undefined : apply}
-            className={wide ? "flex-1" : undefined}
+            className={cn(wide && "flex-1", !primary && "border-line text-muted hover:text-fg")}
           >
             <Apply aria-hidden="true" />
-            {sending ? "Sending" : applying ? "Applying" : "Apply newest"}
+            {/* A table row is narrow just above 900 px: the icon alone, so it fits. */}
+            <span className={cn(!wide && !primary && !sending && !applying && "max-[1000px]:sr-only")}>
+              {sending ? (waits ? "Waiting for build" : "Sending") : applying ? "Applying" : "Apply newest"}
+            </span>
           </Button>
         )}
       </ActGate>

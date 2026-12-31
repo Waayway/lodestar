@@ -17,6 +17,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { useActions, useBuildProgress, useRecentBuilds } from "@/connection/hooks";
 import { Builds, Disconnected, Log } from "@/icons";
 import { count } from "@/lib/format";
+import { channelLabel } from "@/lib/rail";
 import { ago, useNow } from "@/lib/time";
 import { buildStyle, toneText } from "@/lib/tones";
 
@@ -60,7 +61,8 @@ export function BuildsList({ view, now }: { view: BuildsView; now: number }) {
     return <EmptyState title="No builds yet">A build starts when a channel gets a new commit.</EmptyState>;
   }
   const repos = new Set(view.builds.map((b) => b.repo).filter((r): r is string => r !== undefined));
-  const showRepo = repos.size > 1;
+  // A "repo:channel" key only exists with several repos, and the cards drop the prefix.
+  const showRepo = repos.size > 1 || view.builds.some((b) => [...b.building, ...b.cached_for].some((k) => k.includes(":")));
   return (
     <Section icon={Builds} title="Builds">
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
@@ -87,9 +89,10 @@ function BuildCard({ build: b, now, showRepo }: { build: BuildView; now: number;
   const kind = buildKind(b);
   const failed = b.hosts.filter((h) => !h.ok);
   const { tone, icon: Icon, spin } = buildStyle[kind];
+  const labels = (keys: string[]) => keys.map((key) => channelLabel(key, b.repo)).join(", ");
   const text =
     kind === "building"
-      ? `Building for ${b.building.join(", ")}…`
+      ? `Building for ${labels(b.building)}…`
       : kind === "failed"
         ? `${failed.length} of ${count(b.hosts.length, "machine")} failed`
         : `Built ${count(b.hosts.length, "machine")}`;
@@ -119,8 +122,8 @@ function BuildCard({ build: b, now, showRepo }: { build: BuildView; now: number;
           <Icon aria-hidden="true" className={spin ? "size-3.5 animate-spin" : "size-3.5"} />
           {text}
         </span>
-        {b.head_of.length > 0 && <span className="text-muted">· head of {b.head_of.join(", ")}</span>}
-        {b.cached_for.length > 0 && <span className="text-muted">· in the cache for {b.cached_for.join(", ")}</span>}
+        {b.head_of.length > 0 && <span className="text-muted">· head of {labels(b.head_of)}</span>}
+        {b.cached_for.length > 0 && <span className="text-muted">· in the cache for {labels(b.cached_for)}</span>}
         {kind === "failed" && (
           <ActGate>
             {(gate) => (

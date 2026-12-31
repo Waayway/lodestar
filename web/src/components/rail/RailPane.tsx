@@ -12,7 +12,7 @@ import { ChannelSwitcher } from "@/components/rail/ChannelSwitcher";
 import { CommitRow } from "@/components/rail/CommitRow";
 import { useBuildProgress } from "@/connection/hooks";
 import { Building, Failed } from "@/icons";
-import { buildKind, hostsAt, orphanHosts } from "@/lib/rail";
+import { buildKind, hostsAt, isBuildingFor, orphanHosts } from "@/lib/rail";
 import type { Selection } from "@/lib/railRoute";
 import { goToFleet } from "@/lib/railRoute";
 import { cn } from "@/lib/cn";
@@ -47,7 +47,7 @@ export function RailPane({
   hidden: boolean;
 }) {
   const headBuild = channelView?.head ? (builds.find((b) => b.commit === channelView.head) ?? null) : null;
-  const building = headBuild !== null && headBuild.building.includes(channel);
+  const building = headBuild !== null && isBuildingFor(headBuild, repo, channel);
   const progress = useBuildProgress(building ? headBuild!.commit : null);
   const problems = hosts.filter((h) => h.last_apply?.state === "failed" || h.online === "off");
   const orphans = orphanHosts(hosts, repo, builds);
@@ -118,7 +118,7 @@ export function RailPane({
             <CommitRow
               key={b.commit}
               build={b}
-              kind={buildKind(b, channel)}
+              kind={buildKind(b, repo, channel)}
               pinned={hostsAt(hosts, b.commit)}
               selected={selection.kind === "commit" && selection.commit === b.commit}
               now={now}

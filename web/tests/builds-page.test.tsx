@@ -159,3 +159,20 @@ describe("the Builds tab", () => {
     expect(untagged.querySelector("[data-repo-tag]")).toBeNull();
   });
 });
+
+describe("the Builds page's channel keys", () => {
+  it("shows the channel without the repo prefix, and the repo as the card's tag", () => {
+    const view = {
+      enabled: true,
+      builds: [
+        { commit: "d".repeat(40), repo: "workstations", subject: "s", building: ["workstations:unstable"], head_of: [], cached_for: ["workstations:stable"], hosts: [], finished_at: null },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const { container } = render(withActions(fakeActions(), <BuildsList view={view} now={NOW} />));
+    expect(container.textContent).toContain("Building for unstable…");
+    expect(container.textContent).toContain("in the cache for stable");
+    expect(container.querySelector("[data-repo-tag]")?.textContent).toBe("workstations");
+    vi.unstubAllGlobals();
+  });
+});

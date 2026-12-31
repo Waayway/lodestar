@@ -89,10 +89,25 @@ export function orphanHosts(hosts: HostView[], repo: string, builds: BuildView[]
 
 export type BuildKind = "building" | "ok" | "failed" | "cached";
 
-/** A build row's own glyph: building for `channel` right now, failed if any host failed, ok
+/** A channel as `building` and `cached_for` name it (the server's `ChannelKey`): bare for the
+ * repo "default", else "repo:channel". */
+export function channelKey(repo: string, channel: string): string {
+  return repo === "default" ? channel : `${repo}:${channel}`;
+}
+
+export function isBuildingFor(b: BuildView, repo: string, channel: string): boolean {
+  return b.building.includes(channelKey(repo, channel));
+}
+
+/** A channel key for a card that already names `repo`. */
+export function channelLabel(key: string, repo: string | undefined): string {
+  return repo !== undefined && key.startsWith(`${repo}:`) ? key.slice(repo.length + 1) : key;
+}
+
+/** A build row's own glyph: building for this channel right now, failed if any host failed, ok
  * with results, else "cached" (in the history, but the builder has no result for it). */
-export function buildKind(b: BuildView, channel: string): BuildKind {
-  if (b.building.includes(channel)) return "building";
+export function buildKind(b: BuildView, repo: string, channel: string): BuildKind {
+  if (isBuildingFor(b, repo, channel)) return "building";
   if (b.hosts.some((h) => !h.ok)) return "failed";
   if (b.hosts.length > 0) return "ok";
   return "cached";

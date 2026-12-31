@@ -85,7 +85,7 @@ export function MachineDetail({
               <CommitRow
                 key={b.commit}
                 build={b}
-                kind={buildKind(b, channel)}
+                kind={buildKind(b, repo, channel)}
                 pinned={[]}
                 selected={false}
                 now={now}

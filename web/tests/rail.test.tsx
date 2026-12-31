@@ -3,7 +3,7 @@
 // age; machines pin under the commit they run, loud when failed or offline; selecting a commit
 // or a machine drives the inspector, and the route carries the selection.
 import { cleanup, fireEvent, render, screen } from "@testing-library/preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BuildView } from "@/bindings/BuildView";
 import type { ChannelView } from "@/bindings/ChannelView";
 import { InspectorPane } from "@/components/rail/InspectorPane";
@@ -191,14 +191,14 @@ describe("the inspector's selection", () => {
 
 describe("lib/rail helpers", () => {
   it("buildKind: building beats failed beats ok beats cached", () => {
-    expect(buildKind(build({ building: ["stable"] }), "stable")).toBe("building");
-    expect(buildKind(build({ hosts: [{ name: "a", ok: false, path: null, log: null, built_at: NOW }] }), "stable")).toBe(
+    expect(buildKind(build({ building: ["stable"] }), "default", "stable")).toBe("building");
+    expect(buildKind(build({ hosts: [{ name: "a", ok: false, path: null, log: null, built_at: NOW }] }), "default", "stable")).toBe(
       "failed",
     );
-    expect(buildKind(build({ hosts: [{ name: "a", ok: true, path: "/x", log: null, built_at: NOW }] }), "stable")).toBe(
+    expect(buildKind(build({ hosts: [{ name: "a", ok: true, path: "/x", log: null, built_at: NOW }] }), "default", "stable")).toBe(
       "ok",
     );
-    expect(buildKind(build({ hosts: [] }), "stable")).toBe("cached");
+    expect(buildKind(build({ hosts: [] }), "default", "stable")).toBe("cached");
   });
 
   it("hostsAt: only the hosts running exactly that commit", () => {
@@ -232,5 +232,41 @@ describe("lib/rail helpers", () => {
     };
     expect(defaultChannelOfRepo(snap, "default")).toBe("stable");
     expect(defaultChannelOfRepo({ ...snap, repos: [] }, "default")).toBe("unstable");
+  });
+});
+
+describe("a building commit of a named repo", () => {
+  const repo = "workstations";
+  const view = (building: string[]) => {
+    const b = build({ repo, building, hosts: [], finished_at: null });
+    const unstable = { ...channel("unstable", HEAD), repo };
+    return render(
+      withActions(
+        fakeActions(),
+        <>
+          <RailPane repo={repo} channel="unstable" channels={[unstable]} channelView={unstable} builds={[b]}
+            hosts={[]} pair={null} candidate={null} selection={{ kind: "none" }} now={NOW} hidden={false} />
+          <InspectorPane repo={repo} channel="unstable" pair={null} hosts={[]} builds={[b]}
+            selection={{ kind: "commit", commit: HEAD }} now={NOW} hidden={false} />
+        </>,
+      ),
+    );
+  };
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads as building in its row, the rail head and the detail view", () => {
+    const { container } = view(["workstations:unstable"]);
+    expect(container.querySelector(`[data-commit="${HEAD}"]`)!.getAttribute("data-build")).toBe("building");
+    expect(screen.getByText("building…")).toBeTruthy();
+    expect(screen.getByText("Building — no live progress yet.")).toBeTruthy();
+    expect(screen.queryByText(/not built directly/)).toBeNull();
+  });
+
+  it("is not building when another repo's channel of the same name is", () => {
+    const { container } = view(["servers:unstable"]);
+    expect(container.querySelector(`[data-commit="${HEAD}"]`)!.getAttribute("data-build")).toBe("cached");
+    expect(screen.queryByText("building…")).toBeNull();
+    expect(screen.getByText(/not built directly/)).toBeTruthy();
   });
 });

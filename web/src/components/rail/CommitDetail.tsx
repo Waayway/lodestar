@@ -12,7 +12,7 @@ import { StuckWarning } from "@/components/builds/StuckWarning";
 import { Button } from "@/components/ui/button";
 import { useBuildProgress } from "@/connection/hooks";
 import { Applied, Failed, Log } from "@/icons";
-import { hostsAt } from "@/lib/rail";
+import { hostsAt, isBuildingFor } from "@/lib/rail";
 import { goToFleet } from "@/lib/railRoute";
 import { ago } from "@/lib/time";
 
@@ -32,7 +32,7 @@ export function CommitDetail({
   now: number;
 }) {
   const pinned = hostsAt(hosts, commit);
-  const building = build !== null && build.building.includes(channel);
+  const building = build !== null && isBuildingFor(build, repo, channel);
   return (
     <div className="flex flex-col gap-4">
       <div>

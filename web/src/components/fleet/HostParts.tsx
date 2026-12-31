@@ -215,8 +215,20 @@ export function LastApplyInfo({ host: h, now }: { host: HostView; now: number })
   );
 }
 
-/** Show the last apply's log, and apply newest. `wide` stretches the apply button (cards). */
-export function HostActions({ host: h, wide = false }: { host: HostView; wide?: boolean }) {
+/**
+ * Show the last apply's log, and apply newest. `wide` stretches the apply button (cards).
+ * In a list of machines it is a quiet ghost button; `primary` (a machine's own view) fills it
+ * while the machine is not up to date.
+ */
+export function HostActions({
+  host: h,
+  wide = false,
+  primary = false,
+}: {
+  host: HostView;
+  wide?: boolean;
+  primary?: boolean;
+}) {
   const { applyHost, showLog } = useActions();
   const [sending, setSending] = useState(false);
   const applying = h.last_apply?.state === "running";
@@ -245,11 +257,11 @@ export function HostActions({ host: h, wide = false }: { host: HostView; wide?: 
         {(gate) => (
           <Button
             size="sm"
-            variant={h.behind === 0 ? "outline" : "default"}
+            variant={!primary ? "ghost" : h.behind === 0 ? "outline" : "default"}
             disabled={sending || applying || gate.disabled}
             title={gate.title}
             onClick={gate.disabled ? undefined : apply}
-            className={wide ? "flex-1" : undefined}
+            className={cn(wide && "flex-1", !primary && "border-line text-muted hover:text-fg")}
           >
             <Apply aria-hidden="true" />
             {sending ? "Sending" : applying ? "Applying" : "Apply newest"}

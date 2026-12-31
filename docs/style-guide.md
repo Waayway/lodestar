@@ -334,8 +334,9 @@ inspector's machine table, not a sentence.
   can't drift apart: `MachineIdentity` (the `MachineKindIcons` cluster, then the name, never
   broken and a link to the machine, with its `ChannelPill` beside it), `MachineKindIcons` (role/location/darwin-apple
   per `ICONS_ADDENDUM.md`, always `text-faint`), `HostStatus`, `RunningInfo`, `LastApplyInfo`,
-  `ActivationLine`, `HostActions` (`wide` for cards; holds the "Sending" state) and
-  `hostStripe`.
+  `ActivationLine`, `HostActions` (`wide` for cards; holds the "Sending" state; its apply is a
+  bordered muted `ghost` in rows and cards, and filled only with `primary`, on a machine's own
+  view while it is not up to date) and `hostStripe`.
 - **StatusBadge** `{ apply: ApplyRecord | null, flakePath? }`: one apply's state on its own
   (the log sheet). A machine's row uses `HostStatus`, which folds the apply, the online state
   and how far behind into one line.
@@ -379,6 +380,8 @@ inspector's machine table, not a sentence.
   inside a card.
 - **EmptyState** `{ title, children? }`: dashed box, muted text.
 - **ErrorState** `{ title, icon?, tone? = "bad", children? }`; `role="alert"`.
+- **ErrorBoundary** `{ children }`: around the pages; a page that throws while rendering shows
+  an `ErrorState` and a Reload button instead of nothing, and is tried again on navigation.
 
 ## Three states
 

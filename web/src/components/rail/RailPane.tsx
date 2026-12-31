@@ -62,7 +62,7 @@ export function RailPane({
   return (
     <div
       className={cn(
-        "border-line bg-panel flex min-w-0 flex-col overflow-hidden rounded-md border md:w-[380px] md:shrink-0",
+        "border-line bg-panel flex min-w-0 flex-col overflow-hidden rounded-md border min-[900px]:w-[380px] min-[900px]:shrink-0",
         hidden && "max-[900px]:hidden",
       )}
     >

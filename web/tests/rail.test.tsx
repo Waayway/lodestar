@@ -370,3 +370,49 @@ describe("the fleet page without a build history", () => {
     });
   }
 });
+
+describe("the fleet page's controls and layout", () => {
+  it("fills only the channel's apply button among a page of machines behind", () => {
+    const hosts = ["a", "b", "c"].map((name) => host({ name, channel: "stable", behind: 2 }));
+    const { container } = renderInspector({ builds: [], hosts });
+    const filled = [...container.querySelectorAll('button[data-variant="default"]')];
+    expect(filled.map((b) => b.textContent)).toEqual([expect.stringMatching(/^Apply newest ·/)]);
+  });
+
+  it("keeps the filled button on a machine's own view", () => {
+    const { container } = renderInspector({
+      builds: [],
+      hosts: [host({ name: "a", behind: 2 })],
+      selection: { kind: "machine", name: "a" },
+    });
+    expect(container.querySelector('button[data-variant="default"]')!.textContent).toBe("Apply newest");
+  });
+
+  it("goes to two panes at the width where one is hidden, not before", () => {
+    const snapshot = {
+      hosts: [host({ name: "cache", channel: "stable" })],
+      channels: [channel("stable", HEAD)],
+      repos: [],
+      promote_candidate: null,
+      promote: null,
+      viewer: "alice",
+      demo: false,
+      services: [],
+    };
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const { container } = render(withActions(fakeActions(), <DashboardPage />, { snapshot }));
+    const panes = container.querySelector('[class*="flex-row"]')!;
+    expect(panes.className).toContain("min-[900px]:flex-row");
+    expect(container.innerHTML).not.toContain("md:");
+    vi.unstubAllGlobals();
+  });
+
+  it("reads a mistyped hash without throwing", () => {
+    expect(parseFleetRoute("#/%")).toEqual({ repo: "%", channel: null, selection: { kind: "none" } });
+    expect(parseFleetRoute("#/default/stable/machine/%E0%A4")).toEqual({
+      repo: "default",
+      channel: "stable",
+      selection: { kind: "machine", name: "%E0%A4" },
+    });
+  });
+});

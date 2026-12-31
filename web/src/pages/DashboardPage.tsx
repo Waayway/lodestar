@@ -99,7 +99,7 @@ function FleetRail({
     <div className="flex flex-col gap-3">
       {repos.length > 1 && <RepoSwitcher snap={snap} repos={repos} active={repo} />}
       {alerts}
-      <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
+      <div className="flex min-w-0 flex-col gap-3 min-[900px]:flex-row min-[900px]:items-start">
         <RailPane
           repo={repo}
           channel={channel}

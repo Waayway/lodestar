@@ -15,12 +15,21 @@ export type FleetRoute = {
 
 const NONE: Selection = { kind: "none" };
 
+/** A hash part percent-decoded; a mistyped one ("%") is kept as it is rather than throwing. */
+function decode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 export function parseFleetRoute(hash: string): FleetRoute {
   const parts = hash
     .replace(/^#\/?/, "")
     .split("/")
     .filter(Boolean)
-    .map(decodeURIComponent);
+    .map(decode);
   const [repo = null, channel = null, kind, id] = parts;
   if (kind === "commit" && id) return { repo, channel, selection: { kind: "commit", commit: id } };
   if (kind === "machine" && id) return { repo, channel, selection: { kind: "machine", name: id } };

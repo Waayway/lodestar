@@ -1,4 +1,5 @@
 import { ThemeProvider } from "@/components/brand/ThemeProvider";
+import { ErrorBoundary } from "@/components/layout/ErrorBoundary";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConnectionProvider } from "@/connection/ConnectionProvider";
@@ -16,7 +17,9 @@ export function App() {
     <ThemeProvider>
       <TooltipProvider delayDuration={200}>
         <ConnectionProvider>
-          <Pages />
+          <ErrorBoundary>
+            <Pages />
+          </ErrorBoundary>
         </ConnectionProvider>
         <Toaster position="bottom-right" />
       </TooltipProvider>

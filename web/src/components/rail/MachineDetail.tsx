@@ -102,7 +102,7 @@ export function MachineDetail({
           <VersionsCell versions={host.versions} software={software} />
         </div>
       )}
-      <HostActions host={host} />
+      <HostActions host={host} primary />
     </div>
   );
 }

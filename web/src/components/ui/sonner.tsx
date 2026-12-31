@@ -6,14 +6,13 @@ import {
   ToastWarning,
   Building,
 } from "@/icons"
-import { useTheme } from "@/lib/theme"
 
-/** Toasts in the console's panel colours, following the theme the header toggle resolved. */
+/** Toasts in the console's panel colours. Always `light`: the one palette's panel is white in
+ * both themes, and Sonner's dark text is unreadable on it. */
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { resolved } = useTheme()
   return (
     <Sonner
-      theme={resolved}
+      theme="light"
       className="toaster group"
       icons={{
         success: <ToastSuccess className="text-ok size-4" />,

@@ -1,5 +1,4 @@
 import { Logo } from "@/components/brand/Logo";
-import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { NavTabs } from "@/components/layout/NavTabs";
 import { Section } from "@/components/layout/Section";
@@ -13,7 +12,7 @@ import { useNow } from "@/lib/time";
 import { groupColumns } from "@/pages/ServicesPage";
 
 /**
- * What an anonymous visitor gets whatever the route: the logo, the theme toggle and a Log in
+ * What an anonymous visitor gets whatever the route: the logo and a Log in
  * button, the one Services tab, and the services by group (name, description, state, how
  * long; never a link, URL or host). Groups use the same card grid as the Services tab.
  */
@@ -28,7 +27,6 @@ export function PublicServicesPage() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <Logo />
             <div className="flex flex-wrap items-center gap-2.5">
-              <ThemeToggle />
               <Button size="sm" onClick={login}>
                 <LogIn aria-hidden="true" />
                 Log in

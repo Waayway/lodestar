@@ -1,5 +1,4 @@
 import { Logo } from "@/components/brand/Logo";
-import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { LivePill } from "@/components/fleet/LivePill";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { ErrorState } from "@/components/layout/ErrorState";
@@ -9,7 +8,7 @@ import { Disconnected, Forbidden } from "@/icons";
 
 /**
  * What shows before the server has said who the viewer is (`/api/me`), or when it refuses the
- * viewer: the logo, the state pill and the theme toggle, no tabs (an anonymous visitor never
+ * viewer: the logo and the state pill, no tabs (an anonymous visitor never
  * sees a Fleet tab), and one line: loading, can't reach the server (retrying), or no access.
  */
 export function StatusPage() {
@@ -28,7 +27,6 @@ export function StatusPage() {
           <Logo />
           <div className="flex flex-wrap items-center gap-2.5">
             <LivePill feed={status} />
-            <ThemeToggle />
           </div>
         </header>
         <main className="flex min-w-0 flex-col gap-[22px]">

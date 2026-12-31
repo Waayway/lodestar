@@ -23,8 +23,8 @@ attention") the way `docs/style-guide.md`'s own `view-sub` line always has.
 Rail ships **one palette**: a light register, the mirror image of Control Room's dark-only
 choice. The three blocks in `tokens.css` carry the same values, kept that way (as Control
 Room did for a light palette) so a dark Rail palette can be dropped in later. The theme
-mechanism (`<html data-theme>` over `prefers-color-scheme`, `lib/theme.ts`) and the theme
-toggle are unchanged.
+mechanism (`<html data-theme>` over `prefers-color-scheme`, `lib/theme.ts`) is kept; the theme
+toggle is not shown until there is a dark palette for it to switch to.
 
 ## Colour tokens
 
@@ -225,13 +225,14 @@ Components take typed props (types from `bindings/`); data and actions come only
 - **Dialog** (+ `Content`, `Header`, `Title`, `Description`, `Footer`, `Close`, `Trigger`),
   **Sheet** (`side`), **Tooltip** (`TooltipProvider` in `App`), **Table** (`boxClassName`
   for the scrolling box; the header sits on `panel-2`, rows get solid `--line` rules and a
-  `panel-2` hover), **Toaster** (follows the resolved theme).
+  `panel-2` hover), **Toaster** (always Sonner's `light` theme: its dark text cannot be read on the white panel).
 
 ### `brand/`
 
 - **Logo** `{ children? }`: the star mark on an accent square and the wordmark in Plex Sans 600
   (`h1`); `children` is the small line under it. **StarMark** `{ className? }`.
-- **ThemeToggle**: three icon buttons (system / light / dark) with `aria-pressed`.
+- **ThemeToggle**: three icon buttons (system / light / dark) with `aria-pressed`. On no page
+  until a dark palette exists.
 - **ThemeProvider**: holds the choice, sets `<html data-theme>`, tracks the system.
 
 ### `rail/`
@@ -361,7 +362,7 @@ inspector's machine table, not a sentence.
 ### `layout/`
 
 - **PageHeader** `{ feed, viewer, session, hostCount }`: logo left; live pill, viewer, an
-  outline `Log out` button and theme toggle right. **DemoBanner** above everything in demo mode.
+  outline `Log out` button right. **DemoBanner** above everything in demo mode.
 - **NavTabs** `{ route, downCount, fleet? = true }`: the Fleet, Builds and Services tabs under
   the header; Services carries a `bad` chip with the number of down services.
 - **PageShell** `{ route, loading, children }`: the frame the pages share.
@@ -413,8 +414,8 @@ hands it `{ disabled, title }` from `useActPermission()`.
   may not carry a fact the reader cannot get elsewhere.
 - Theme: `prefers-color-scheme` unless the toggle set `data-theme`; the choice is kept in
   `localStorage` (`lodestar.theme`). A small inline script in `web/index.html` applies a stored
-  choice before the CSS paints. Control Room is one palette, so the toggle currently changes
-  nothing visible; it is kept for a light palette later.
+  choice before the CSS paints. Rail is one palette, so the toggle is hidden; the mechanism is
+  kept for a dark palette later.
 
 ## Do and don't
 

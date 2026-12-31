@@ -56,11 +56,14 @@ still works); only their *values* — and a handful of new tokens Rail needs —
 | `--hetzner`, `--nix`, `--stable`, `--unstable` | `#64686d`-ish (neutral) | Rail keeps role/location/channel as plain text, never a tinted chip — these stay neutral ink tones, not a colour code |
 | `--btn-bg` / `--btn-fg` / `--btn-line` | `#a8440f` / `#ffffff` / `#a8440f` | Solid button |
 | `--log-bg` | `#14171b` | The one deliberately dark surface: the log pane |
-| `--log-fg` / `--log-ink-dim` | `#cdd3da` / `#767d87` | Log text, dimmer line numbers |
+| `--log-fg` / `--log-ink-dim` | `#cdd3da` / `#868d97` | Log text, dimmer line numbers |
 | `--log-phase` / `--log-cmd` | `#e3b24f` | Phase marker lines in the log |
 | `--log-error` / `--log-ok` | `#ff8f80` / `#7cd198` | Error / success lines in the log |
 | `--log-border` | `#2a2f36` | Rules inside the log pane |
 | `--overlay` | `rgba(10,10,10,.35)` | Behind dialogs and the sheet |
+
+The live log panel's toolbar and "Jump to latest" sit on `--panel`, since the page's button
+colours cannot be read on `--log-bg`; text drawn on the log uses the `--log-*` tokens only.
 
 Rail is flat paper, not Control Room's instrument-grid console, so the `<html>` background
 texture (the old `--grid` token drove it) was removed rather than recoloured.

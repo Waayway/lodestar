@@ -4,6 +4,7 @@
 // REST catch-up fetch is stubbed to never resolve, so these tests are not racing it).
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { contrastOf } from "./contrast";
 import type { BuildLogChunk } from "@/bindings/BuildLogChunk";
 import { BuildLogPanel } from "@/components/builds/BuildLogPanel";
 import { fakeActions, fakeBuildStream, REV, withActions } from "./helpers";
@@ -56,8 +57,8 @@ describe("BuildLogPanel", () => {
       "output",
     ]);
     expect(lines.map((l) => l.querySelector("span")?.textContent)).toEqual(["1", "2", "3", "4"]);
-    expect(lines[0].className).toContain("text-accent");
-    expect(lines[2].className).toContain("text-muted");
+    expect(lines[0].className).toContain("text-log-phase");
+    expect(lines[2].className).toContain("text-log-ink-dim");
   });
 
   it("filters by substring and by errors-only, but never hides a marker line", async () => {
@@ -176,5 +177,22 @@ describe("BuildLogPanel while a build is running", () => {
     await act(async () => stream.resync());
     await settle();
     expect(screen.getByText("last")).toBeTruthy();
+  });
+});
+
+describe("BuildLogPanel contrast", () => {
+  it("keeps every control and line type at 4.5:1 or better", async () => {
+    const { container, stream } = show();
+    await push(stream, ["── build 2 hosts", "building a", "… 10 bytes omitted …"].join("\n"));
+    const scroller = container.querySelector(".overflow-auto")!;
+    Object.defineProperty(scroller, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(scroller, "clientHeight", { value: 100, configurable: true });
+    await act(async () => {
+      fireEvent.scroll(scroller);
+    });
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toBeTruthy();
+    const texts = [...container.querySelectorAll("button, input, [data-log-line] > span")];
+    expect(texts.length).toBeGreaterThan(10);
+    for (const el of texts) expect(contrastOf(el), `${el.textContent || el.tagName}`).toBeGreaterThanOrEqual(4.5);
   });
 });

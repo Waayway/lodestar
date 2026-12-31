@@ -74,7 +74,7 @@ export function BuildLogPanel({ commit }: { commit: string }) {
 
   return (
     <div data-build-log className="border-line bg-log-bg flex flex-col gap-0 overflow-hidden rounded-sm border">
-      <div className="border-line flex flex-wrap items-center gap-1.5 border-b px-2.5 py-1.5">
+      <div className="border-line bg-panel flex flex-wrap items-center gap-1.5 border-b px-2.5 py-1.5">
         <input
           type="text"
           value={filter}
@@ -122,7 +122,7 @@ export function BuildLogPanel({ commit }: { commit: string }) {
             variant="outline"
             size="sm"
             data-jump-to-latest
-            className="absolute right-3 bottom-3 z-10 shadow-lg"
+            className="bg-panel hover:bg-chip absolute right-3 bottom-3 z-10 shadow-lg"
             onClick={jumpToLatest}
           >
             Jump to latest
@@ -145,7 +145,7 @@ export function BuildLogPanel({ commit }: { commit: string }) {
           ) : (
             <>
               {hiddenAbove > 0 && (
-                <p data-log-hidden-above className="text-faint m-0 px-3 pb-1 italic">
+                <p data-log-hidden-above className="text-log-ink-dim m-0 px-3 pb-1 italic">
                   {hiddenAbove} earlier {hiddenAbove === 1 ? "line" : "lines"} not shown.
                 </p>
               )}
@@ -156,11 +156,11 @@ export function BuildLogPanel({ commit }: { commit: string }) {
                   data-log-line-kind={isMarkerLine(line) ? "marker" : isTruncationLine(line) ? "truncation" : "output"}
                   className={cn(
                     "flex gap-3 px-3 break-all whitespace-pre-wrap",
-                    isMarkerLine(line) && "text-accent font-semibold",
-                    isTruncationLine(line) && "text-muted italic",
+                    isMarkerLine(line) && "text-log-phase font-semibold",
+                    isTruncationLine(line) && "text-log-ink-dim italic",
                   )}
                 >
-                  <span aria-hidden="true" className="text-faint w-10 shrink-0 text-right select-none tabular-nums">
+                  <span aria-hidden="true" className="text-log-ink-dim w-10 shrink-0 text-right select-none tabular-nums">
                     {firstLineNumber + i}
                   </span>
                   <span className="min-w-0 flex-1">{line}</span>

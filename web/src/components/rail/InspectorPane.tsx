@@ -64,9 +64,9 @@ export function InspectorPane({
         <>
           <div className="mb-3 flex flex-wrap items-start justify-between gap-2 max-[900px]:hidden">
             <div className="min-w-0">
-              <h1 className="m-0 truncate text-[15px] font-semibold">
+              <h2 className="m-0 truncate text-[15px] font-semibold">
                 {repo === "default" ? channel : `${repo} / ${channel}`}
-              </h1>
+              </h2>
               <p className="text-muted m-0 text-[12.5px]">{count(hosts.length, "machine")}</p>
             </div>
             <ChannelApplyPrimary channel={channel} repo={repo === "default" ? undefined : repo} hosts={channelHosts} />

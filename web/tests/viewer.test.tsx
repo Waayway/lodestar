@@ -8,6 +8,8 @@ import { getMe, getPublicServices, loginUrl, logout } from "@/connection/client"
 import { ConnectionProvider } from "@/connection/ConnectionProvider";
 import { useActPermission, useViewMode, useViewer, usePublicServices } from "@/connection/hooks";
 import { actPermission, PUBLIC_POLL_MS, viewMode } from "@/lib/viewer";
+import { UPDATES_IDLE_POLL_MS } from "@/connection/ConnectionProvider";
+import { usePublicServicesFailed } from "@/connection/hooks";
 import { me, publicService } from "./helpers";
 
 describe("viewMode", () => {
@@ -271,5 +273,50 @@ describe("App before a viewer", () => {
     await advance(1000);
     expect(screen.queryByText("Can't reach the Lodestar server. Retrying.")).toBeNull();
     expect(fleetTab()).not.toBeNull();
+  });
+});
+
+describe("ConnectionProvider polls", () => {
+  afterEach(cleanup);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.stubGlobal("WebSocket", CountingSocket);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for software updates again while no run is going", async () => {
+    const calls: string[] = [];
+    stubApi({ me: () => Response.json(me({})), calls });
+    await mount({});
+    const asked = () => calls.filter((c) => c === "/api/updates").length;
+    expect(asked()).toBe(1);
+    await advance(UPDATES_IDLE_POLL_MS);
+    expect(asked()).toBe(2);
+  });
+
+  it("reports a failed public list to the page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: string) => {
+        if (u !== "/api/me") return new Response("", { status: 500 });
+        return Response.json(me({ role: "anonymous", viewer: null, can_act: false, reason: "anonymous" }));
+      }),
+    );
+    let failed = false;
+    function Failed() {
+      failed = usePublicServicesFailed();
+      return null;
+    }
+    render(
+      <ConnectionProvider>
+        <Failed />
+      </ConnectionProvider>,
+    );
+    await flush();
+    await flush();
+    expect(failed).toBe(true);
   });
 });

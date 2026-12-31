@@ -261,8 +261,8 @@ the rail with the machine list under it, and a selection's detail in place of bo
 - **RepoAlert** `{ repo, named }`: for a repo whose state is not `ok`, a `warn` alert above the
   rail saying which machine list is shown, with the full error behind "Show the error"; the
   repo switch carries only the short state ("eval failed", "no host list").
-- **ChannelSwitcher** `{ channels, active, repo }`: a tab per channel in the repo; hidden with
-  only one.
+- **ChannelSwitcher** `{ channels, active, repo }`: a toggle (`aria-pressed`) per channel in the
+  repo; hidden with only one. The repo switch above the rail is the same kind of group.
 - **ChannelApplyPrimary** `{ channel, repo?, hosts }`: the one filled primary on the fleet
   screen, "Apply newest · N machines" counting the channel's machines that are not 0 behind
   ("All up to date", disabled, when there are none). It opens a confirmation listing them and

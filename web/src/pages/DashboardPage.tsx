@@ -134,7 +134,7 @@ function FleetRail({
  * channel (its promote target, else its first). */
 function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]; active: string }) {
   return (
-    <div role="tablist" aria-label="Repo" className="flex gap-1.5">
+    <div role="group" aria-label="Repo" className="flex gap-1.5">
       {repos.map((name) => {
         const channel = defaultChannelOfRepo(snap, name);
         const state = repoState(resolveRepo(snap, name).state);
@@ -142,8 +142,7 @@ function RepoSwitcher({ snap, repos, active }: { snap: Snapshot; repos: string[]
           <button
             key={name}
             type="button"
-            role="tab"
-            aria-selected={name === active}
+            aria-pressed={name === active}
             data-repo={name}
             disabled={channel === null}
             onClick={() => channel !== null && goToFleet(name, channel)}

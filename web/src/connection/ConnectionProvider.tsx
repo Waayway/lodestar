@@ -115,12 +115,16 @@ export type ConnectionState = {
   meRetryAt: number | null;
   /** What an anonymous visitor sees; null until the first answer. */
   publicServices: PublicService[] | null;
+  /** Whether the last request for them failed. */
+  publicFailed?: boolean;
   /** Tracked software and the updater's runs; null until the first answer (or when it fails). */
   updates: UpdatesView | null;
 };
 
 /** How often `/api/updates` is asked while a run is in progress. */
 export const UPDATES_POLL_MS = 5000;
+/** And while none is known of, so scheduled runs and new releases show on an open page. */
+export const UPDATES_IDLE_POLL_MS = 5 * 60_000;
 
 /**
  * A commit's live build log/progress, as pushed over the WebSocket: `useBuildLog`/
@@ -160,6 +164,7 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   const [meForbidden, setMeForbidden] = useState(false);
   const [meRetryAt, setMeRetryAt] = useState<number | null>(null);
   const [publicServices, setPublicServices] = useState<PublicService[] | null>(null);
+  const [publicFailed, setPublicFailed] = useState(false);
   const [updates, setUpdates] = useState<UpdatesView | null>(null);
   // Numbers the snapshot refetches, so an answer older than what is shown is dropped.
   const refetchSeq = useRef(0);
@@ -325,9 +330,12 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
     const load = () =>
       client.getPublicServices().then(
         (l) => {
-          if (!stopped) setPublicServices(l);
+          if (stopped) return;
+          setPublicServices(l);
+          setPublicFailed(false);
         },
         (e: unknown) => {
+          if (!stopped) setPublicFailed(true);
           // A session may have started elsewhere; otherwise keep the last list.
           if (!stopped && e instanceof client.ApiError && e.status === 401) loadMe();
         },
@@ -341,7 +349,8 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   }, [anonymous, loadMe]);
 
   // The updates panel: `/api/updates` is not in the feed, so it is asked on load, after
-  // "Check now", and every few seconds while a run is going. A failure keeps what is shown.
+  // "Check now", every few seconds while a run is going and every few minutes otherwise. A
+  // failure keeps what is shown.
   const loadUpdates = useCallback(async () => {
     try {
       setUpdates(await client.getUpdates());
@@ -354,8 +363,8 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   }, [signedIn, loadUpdates]);
   const updatesRunning = updates?.running === true;
   useEffect(() => {
-    if (!signedIn || !updatesRunning) return;
-    const timer = setInterval(() => void loadUpdates(), UPDATES_POLL_MS);
+    if (!signedIn) return;
+    const timer = setInterval(() => void loadUpdates(), updatesRunning ? UPDATES_POLL_MS : UPDATES_IDLE_POLL_MS);
     return () => clearInterval(timer);
   }, [signedIn, updatesRunning, loadUpdates]);
 
@@ -525,8 +534,8 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   );
 
   const state = useMemo<ConnectionState>(
-    () => ({ snapshot: snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, updates }),
-    [snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, updates],
+    () => ({ snapshot: snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, publicFailed, updates }),
+    [snap, feed, openLog, audit, viewer, mode, meRetryAt, publicServices, publicFailed, updates],
   );
 
   return (

@@ -182,6 +182,7 @@ describe("BuildLogPanel while a build is running", () => {
 
 describe("BuildLogPanel contrast", () => {
   it("keeps every control and line type at 4.5:1 or better", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn() } });
     const { container, stream } = show();
     await push(stream, ["── build 2 hosts", "building a", "… 10 bytes omitted …"].join("\n"));
     const scroller = container.querySelector(".overflow-auto")!;
@@ -194,5 +195,14 @@ describe("BuildLogPanel contrast", () => {
     const texts = [...container.querySelectorAll("button, input, [data-log-line] > span")];
     expect(texts.length).toBeGreaterThan(10);
     for (const el of texts) expect(contrastOf(el), `${el.textContent || el.tagName}`).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("BuildLogPanel over plain HTTP", () => {
+  it("offers no Copy without a clipboard, only Download", () => {
+    vi.stubGlobal("navigator", {});
+    show();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
   });
 });

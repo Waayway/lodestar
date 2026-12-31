@@ -564,3 +564,44 @@ describe("the stored grouping mode", () => {
     expect(() => writeGroupMode("status", broken)).not.toThrow();
   });
 });
+
+describe("auditLine for server events", () => {
+  const ev = (kind: string, details: object, host: string | null = null): AuditEvent => ({
+    id: 1,
+    time: 0,
+    host,
+    kind,
+    actor: "alice",
+    details: details as never,
+  });
+  const commit = REV;
+
+  it("words update runs, build retries and refusals", () => {
+    expect(auditLine(ev("update", { input: "nixpkgs", result: "build-failed", host: "router" }))).toEqual({
+      icon: "failed",
+      title: "Update of nixpkgs: build failed",
+      meta: "update · router",
+    });
+    expect(auditLine(ev("update", { input: "nixpkgs", result: "pushed", commit, changes: [] })).meta).toBe("update · 0123456");
+    expect(auditLine(ev("build-retry", { commit, hosts: ["router", "nas"] }))).toEqual({
+      icon: "other",
+      title: "Build of 0123456 retried",
+      meta: "alice · router, nas",
+    });
+    expect(auditLine(ev("apply-refused", { commit, channel: "stable", repo: "servers", failed_hosts: ["nas"] }))).toEqual({
+      icon: "failed",
+      title: "Apply of 0123456 on servers:stable refused",
+      meta: "alice · build failed on nas",
+    });
+    expect(auditLine(ev("promote-refused", { commit, channel: "stable", repo: "default", reason: "its build has not finished" }))).toEqual({
+      icon: "failed",
+      title: "Promote of 0123456 to stable refused",
+      meta: "alice · its build has not finished",
+    });
+  });
+
+  it("does not name an unknown revision as a commit", () => {
+    const line = auditLine(ev("activation", { trigger: "boot", revision: "unknown" }, "hephaestus"));
+    expect(line.title).toBe("hephaestus switched to a new system");
+  });
+});

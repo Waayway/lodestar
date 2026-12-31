@@ -2,6 +2,7 @@
 // substring filter, an errors-only toggle, line numbers, visually distinct phase markers, and
 // copy/download of the whole log. Renders every line as plain text, never as HTML.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { toast } from "sonner";
 import { Copy, Download, Pause, Resume } from "@/icons";
 import { Button } from "@/components/ui/button";
 import { useBuildLog } from "@/connection/hooks";
@@ -55,8 +56,15 @@ export function BuildLogPanel({ commit }: { commit: string }) {
   const hiddenAbove = matched.length - windowed.length;
   const firstLineNumber = hiddenAbove + 1;
 
+  // Browsers give the clipboard to HTTPS pages only; over plain HTTP there is Download.
+  const canCopy = navigator.clipboard !== undefined;
+
   async function copyLog() {
-    await navigator.clipboard.writeText(matched.join("\n"));
+    try {
+      await navigator.clipboard.writeText(matched.join("\n"));
+    } catch (e) {
+      toast.error("Could not copy the log", { description: (e as Error).message });
+    }
   }
 
   function downloadLog() {
@@ -106,10 +114,12 @@ export function BuildLogPanel({ commit }: { commit: string }) {
             </>
           )}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => void copyLog()}>
-          <Copy aria-hidden="true" />
-          Copy
-        </Button>
+        {canCopy && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => void copyLog()}>
+            <Copy aria-hidden="true" />
+            Copy
+          </Button>
+        )}
         <Button type="button" variant="ghost" size="sm" onClick={downloadLog} disabled={log === null}>
           <Download aria-hidden="true" />
           Download

@@ -42,10 +42,10 @@ export function MachineDetail({
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
+        <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
           <MachineKindIcons host={host} />
           {host.name}
-        </h1>
+        </h2>
         <div className="text-muted mt-1 text-[12.5px]">
           {[roleLabel(host.role) ?? "server", osLabel(host.os), locationLabel(host.location).text, `${repo}/${channel}`]
             .filter(Boolean)

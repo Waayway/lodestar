@@ -1,11 +1,12 @@
 import { Logo } from "@/components/brand/Logo";
 import { EmptyState } from "@/components/layout/EmptyState";
+import { ErrorState } from "@/components/layout/ErrorState";
 import { NavTabs } from "@/components/layout/NavTabs";
 import { Section } from "@/components/layout/Section";
 import { PublicServiceCard } from "@/components/services/PublicServiceCard";
 import { Button } from "@/components/ui/button";
-import { useActions, usePublicServices } from "@/connection/hooks";
-import { LogIn, Services } from "@/icons";
+import { useActions, usePublicServices, usePublicServicesFailed } from "@/connection/hooks";
+import { Disconnected, LogIn, Services } from "@/icons";
 import { cn } from "@/lib/cn";
 import { count, groupServices, publicServiceCounts } from "@/lib/format";
 import { useNow } from "@/lib/time";
@@ -19,6 +20,7 @@ import { groupColumns } from "@/pages/ServicesPage";
 export function PublicServicesPage() {
   const { login } = useActions();
   const services = usePublicServices();
+  const failed = usePublicServicesFailed();
   const now = useNow(15_000);
   return (
     <div className="px-[clamp(16px,4vw,48px)] pt-7 pb-12">
@@ -36,7 +38,9 @@ export function PublicServicesPage() {
           <NavTabs route="services" downCount={0} fleet={false} />
         </header>
         <main className="flex min-w-0 flex-col gap-[22px]">
-          {services === null ? (
+          {services === null && failed ? (
+            <ErrorState icon={Disconnected} title="Can't load the services. Retrying." />
+          ) : services === null ? (
             <EmptyState title="Loading services" />
           ) : services.length === 0 ? (
             <EmptyState title="No services declared" />

@@ -2,7 +2,7 @@
 // Where a building commit is right now: the phase stepper, the per-host chips, the stuck
 // warning, and the small phase+elapsed note on the channel strip's build dot.
 import { act, cleanup, render, screen } from "@testing-library/preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BuildProgressView } from "@/bindings/BuildProgressView";
 import type { ChannelBuildView } from "@/bindings/ChannelBuildView";
 import type { ChannelView } from "@/bindings/ChannelView";
@@ -10,6 +10,7 @@ import type { HostProgressView } from "@/bindings/HostProgressView";
 import { HostStateChips } from "@/components/builds/HostStateChips";
 import { PhaseStepper } from "@/components/builds/PhaseStepper";
 import { StuckWarning } from "@/components/builds/StuckWarning";
+import { useBuildProgress } from "@/connection/hooks";
 import { ChannelStrip } from "@/components/fleet/ChannelStrip";
 import { fakeActions, fakeBuildStream, me, NOW, REV, withActions } from "./helpers";
 
@@ -113,5 +114,24 @@ describe("the channel strip's build indicator", () => {
       stream.pushProgress(progress({ phase: "copy", phase_started_at: NOW - 12 }));
     });
     expect(screen.getByText("copy · 12s")).toBeTruthy();
+  });
+});
+
+describe("live progress", () => {
+  it("is not overwritten by an older answer to the first request", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    const stream = fakeBuildStream();
+    function Probe() {
+      return <p>{useBuildProgress(REV)?.phase ?? "none"}</p>;
+    }
+    render(withActions(fakeActions(), <Probe />, {}, stream));
+    await act(async () => stream.pushProgress(progress({ phase: "publish" })));
+    await act(async () => {
+      answer(Response.json({ enabled: true, builds: [{ commit: REV, progress: progress({ phase: "copy" }) }] }));
+      await new Promise((done) => setTimeout(done, 10));
+    });
+    expect(screen.getByText("publish")).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 });

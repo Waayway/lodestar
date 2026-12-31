@@ -41,9 +41,9 @@ function show() {
 describe("the single-repo rail", () => {
   it("switches between the channels in channel order, defaulting to the promote target", () => {
     const { container } = show();
-    const tabs = [...container.querySelectorAll('[role="tab"][data-channel]')];
+    const tabs = [...container.querySelectorAll('button[data-channel]')];
     expect(tabs.map((t) => t.getAttribute("data-channel"))).toEqual(["unstable", "stable", "testing"]);
-    expect(tabs.find((t) => t.getAttribute("data-channel") === "stable")!.getAttribute("aria-selected")).toBe("true");
+    expect(tabs.find((t) => t.getAttribute("data-channel") === "stable")!.getAttribute("aria-pressed")).toBe("true");
     // Only "stable"'s own machine (router) shows in the rail head's mobile apply count context,
     // but the Machines table underneath is repo-wide: both machines are visible.
     expect(container.textContent).toContain("desktop");
@@ -59,7 +59,7 @@ describe("the single-repo rail", () => {
   it("has no per-repo heading (there is only one repo today), and a Machines section in the inspector", () => {
     const { container } = show();
     const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
-    expect(headings).toEqual(["Machines", "Audit"]);
-    expect(container.querySelector('[role="tablist"][aria-label="Repo"]')).toBeNull();
+    expect(headings).toEqual(["stable", "Machines", "Audit"]);
+    expect(container.querySelector('[role="group"][aria-label="Repo"]')).toBeNull();
   });
 });

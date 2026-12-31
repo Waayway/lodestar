@@ -65,7 +65,7 @@ function show(snap: Snapshot) {
 }
 
 function repoTab(container: Element, repoName: string): HTMLElement {
-  const tab = container.querySelector(`[role="tab"][data-repo="${repoName}"]`);
+  const tab = container.querySelector(`button[data-repo="${repoName}"]`);
   if (tab === null) throw new Error(`no repo tab for ${repoName}`);
   return tab as HTMLElement;
 }
@@ -82,8 +82,8 @@ async function clickTab(el: HTMLElement) {
 describe("several repos on the dashboard", () => {
   it("defaults to the first repo's own default channel, with only its own hosts", () => {
     const { container } = show(twoRepoSnap());
-    expect(repoTab(container, "servers").getAttribute("aria-selected")).toBe("true");
-    expect(repoTab(container, "workstations").getAttribute("aria-selected")).toBe("false");
+    expect(repoTab(container, "servers").getAttribute("aria-pressed")).toBe("true");
+    expect(repoTab(container, "workstations").getAttribute("aria-pressed")).toBe("false");
     expect(container.textContent).toContain("atlas");
     expect(container.textContent).not.toContain("laptop");
   });
@@ -91,7 +91,7 @@ describe("several repos on the dashboard", () => {
   it("switches which repo's rail+inspector shows on a repo tab click, never both at once", async () => {
     const { container } = show(twoRepoSnap());
     await clickTab(repoTab(container, "workstations"));
-    expect(repoTab(container, "workstations").getAttribute("aria-selected")).toBe("true");
+    expect(repoTab(container, "workstations").getAttribute("aria-pressed")).toBe("true");
     expect(container.textContent).toContain("laptop");
     expect(container.textContent).not.toContain("atlas");
   });
@@ -173,11 +173,11 @@ describe("several repos on the dashboard", () => {
     const { container } = show(oldServerSnap);
     // No repo tabs for the single implicit "default" repo, and both its machines show (the
     // Machines table is repo-wide, not channel-scoped).
-    expect(container.querySelector('[role="tablist"][aria-label="Repo"]')).toBeNull();
+    expect(container.querySelector('[role="group"][aria-label="Repo"]')).toBeNull();
     expect(container.textContent).toContain("desktop");
     expect(container.textContent).toContain("router");
     const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
-    expect(headings).toEqual(["Machines", "Audit"]);
+    expect(headings).toEqual(["stable", "Machines", "Audit"]);
   });
 });
 

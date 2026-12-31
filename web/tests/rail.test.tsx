@@ -170,7 +170,7 @@ describe("the inspector's selection", () => {
       hosts: [pinned],
       selection: { kind: "commit", commit: HEAD },
     });
-    expect(container.querySelector("h1")!.textContent).toBe("feat: the selected commit");
+    expect(container.querySelector("h2")!.textContent).toBe("feat: the selected commit");
     expect(screen.getByText("Machines pinned here")).toBeTruthy();
     const back = screen.getByText(/back to/);
     expect(back.getAttribute("href")).toBe(fleetHash("default", "stable"));
@@ -183,7 +183,7 @@ describe("the inspector's selection", () => {
       hosts: [behind],
       selection: { kind: "machine", name: "nas" },
     });
-    expect(container.querySelector("h1")!.textContent).toContain("nas");
+    expect(container.querySelector("h2")!.textContent).toContain("nas");
     expect(screen.getByText("1 newer build shown, 1 commit behind")).toBeTruthy();
     expect(container.textContent).toContain("feat: newest");
   });
@@ -532,5 +532,26 @@ describe("an apply while the head is building", () => {
     const button = await press(PREV);
     expect(button.textContent).toBe("Sending");
     expect(screen.queryByRole("button", { name: "Waiting for build", hidden: true })).toBeNull();
+  });
+});
+
+describe("labels on the fleet page", () => {
+  it("keeps the wordmark the page's only h1", () => {
+    for (const selection of [{ kind: "none" }, { kind: "commit", commit: HEAD }, { kind: "machine", name: "a" }] as const) {
+      const { container } = renderInspector({ builds: [], hosts: [host({ name: "a" })], selection });
+      expect(container.querySelector("h1")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("says whether a pinned machine is online, not a bare age", () => {
+    const { container } = renderInspector({
+      builds: [build({})],
+      hosts: [host({ name: "a", running: HEAD }), host({ name: "b", running: HEAD, online: "off", last_seen: NOW - 7200 })],
+      selection: { kind: "commit", commit: HEAD },
+    });
+    expect([...container.querySelectorAll("li")].map((li) => li.textContent)).toEqual(
+      expect.arrayContaining(["aOnline", "bOff · last seen 2h ago"]),
+    );
   });
 });

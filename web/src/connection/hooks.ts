@@ -120,6 +120,11 @@ export function usePublicServices(): PublicService[] | null {
   return useConnection().publicServices;
 }
 
+/** Whether the last request for the public list failed. */
+export function usePublicServicesFailed(): boolean {
+  return useConnection().publicFailed ?? false;
+}
+
 /** Whether action buttons show, and why they are disabled. */
 export function useActPermission(): { visible: boolean; disabledReason: string | null } {
   const { viewer } = useConnection();
@@ -251,14 +256,17 @@ export function useBuildProgress(commit: string | null): BuildProgressView | nul
     }
     setView(null);
     let stopped = false;
+    let pushed = false;
     client.getRecentBuilds().then(
       (builds) => {
-        if (stopped) return;
+        // A push that arrived meanwhile is newer than this answer.
+        if (stopped || pushed) return;
         setView(builds.builds.find((build) => build.commit === commit)?.progress ?? null);
       },
       () => {},
     );
     const unsubscribe = onBuildProgress(commit, (next) => {
+      pushed = true;
       if (!stopped) setView(next);
     });
     return () => {

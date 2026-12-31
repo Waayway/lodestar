@@ -329,6 +329,9 @@ export type AuditLine = {
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+/** A list of names as one string; null when there are none. */
+const names = (v: unknown): string | null =>
+  Array.isArray(v) && v.length > 0 ? v.filter((x) => typeof x === "string").join(", ") : null;
 
 export function auditLine(e: AuditEvent): AuditLine {
   const d = (e.details !== null && typeof e.details === "object" && !Array.isArray(e.details)
@@ -353,7 +356,7 @@ export function auditLine(e: AuditEvent): AuditLine {
     }
     case "activation": {
       const trigger = str(d.trigger) ?? "";
-      const rev = str(d.revision);
+      const rev = runningRev(str(d.revision));
       if (trigger.startsWith("apply:"))
         return { icon: "applied", title: `${host} switched to ${rev ? shortRev(rev) : "a new system"}`, meta: "activation · apply" };
       const who = str(d.sudo_user);
@@ -369,6 +372,42 @@ export function auditLine(e: AuditEvent): AuditLine {
       const repo = str(d.repo);
       const named = repo !== null ? `${repo}:${channel}` : channel;
       return { icon: "promote", title: `${named} moved to ${commit ? shortRev(commit) : "?"}`, meta: `promote · ${e.actor}` };
+    }
+    case "update": {
+      const result = str(d.result) ?? "";
+      const commit = str(d.commit);
+      const on = str(d.host);
+      return {
+        icon: result.endsWith("-failed") ? "failed" : "other",
+        title: `Update of ${str(d.input) ?? "?"}: ${updateResultLabel(result).toLowerCase()}`,
+        meta: ["update", commit ? shortRev(commit) : null, on].filter((x): x is string => !!x).join(" · "),
+      };
+    }
+    case "build-retry": {
+      const commit = str(d.commit);
+      return {
+        icon: "other",
+        title: `Build of ${commit ? shortRev(commit) : "?"} retried`,
+        meta: [e.actor, names(d.hosts)].filter((x): x is string => !!x).join(" · "),
+      };
+    }
+    case "apply-refused":
+    case "promote-refused": {
+      const commit = str(d.commit);
+      const short = commit ? shortRev(commit) : "?";
+      const channel = str(d.channel) ?? "channel";
+      const repo = str(d.repo);
+      const named = repo !== null && repo !== "default" ? `${repo}:${channel}` : channel;
+      const failed = names(d.failed_hosts);
+      const why = str(d.reason) ?? (failed ? `build failed on ${failed}` : str(d.error));
+      return {
+        icon: "failed",
+        title:
+          e.kind === "promote-refused"
+            ? `Promote of ${short} to ${named} refused`
+            : `Apply of ${short} on ${e.host ?? named} refused`,
+        meta: [e.actor, why].filter((x): x is string => !!x).join(" · "),
+      };
     }
     default:
       return { icon: "other", title: e.host ? `${e.kind} on ${e.host}` : e.kind, meta: e.actor };

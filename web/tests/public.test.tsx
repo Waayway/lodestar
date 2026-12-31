@@ -114,3 +114,17 @@ describe("public service helpers", () => {
     expect(stateSince("up", null, NOW)).toBeNull();
   });
 });
+
+describe("the public page without an answer", () => {
+  it("says the services cannot be loaded once a request has failed", () => {
+    render(withActions(fakeActions(), <PublicServicesPage />, { ...anonymous(null), publicFailed: true }));
+    expect(screen.getByRole("alert").textContent).toContain("Can't load the services");
+    expect(screen.queryByText("Loading services")).toBeNull();
+  });
+
+  it("keeps the list it has when a later request fails", () => {
+    render(withActions(fakeActions(), <PublicServicesPage />, { ...anonymous([publicService({})]), publicFailed: true }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Grafana")).toBeTruthy();
+  });
+});

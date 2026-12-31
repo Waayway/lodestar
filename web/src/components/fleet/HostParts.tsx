@@ -9,7 +9,7 @@ import { CommitHash } from "@/components/fleet/CommitHash";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useActions } from "@/connection/hooks";
+import { useActions, useFleet } from "@/connection/hooks";
 import { Apple, Apply, Cloud, Home, Log, Queued, Server, Workstation } from "@/icons";
 import { cn } from "@/lib/cn";
 import {
@@ -26,6 +26,7 @@ import {
   shortRev,
   stripDirty,
 } from "@/lib/format";
+import { headBuilding } from "@/lib/rail";
 import { fleetHash } from "@/lib/railRoute";
 import { ago, durationLabel } from "@/lib/time";
 import { hostStatusStyle, hostStyle, toneStripe } from "@/lib/tones";
@@ -230,8 +231,11 @@ export function HostActions({
   primary?: boolean;
 }) {
   const { applyHost, showLog } = useActions();
+  const { snapshot } = useFleet();
   const [sending, setSending] = useState(false);
   const applying = h.last_apply?.state === "running";
+  // The server answers an apply only once the head is built; darwin hosts are never built.
+  const waits = h.os !== "darwin" && headBuilding(snapshot?.channels ?? [], h.repo ?? "default", h.channel);
   async function apply() {
     setSending(true);
     try {
@@ -264,7 +268,7 @@ export function HostActions({
             className={cn(wide && "flex-1", !primary && "border-line text-muted hover:text-fg")}
           >
             <Apply aria-hidden="true" />
-            {sending ? "Sending" : applying ? "Applying" : "Apply newest"}
+            {sending ? (waits ? "Waiting for build" : "Sending") : applying ? "Applying" : "Apply newest"}
           </Button>
         )}
       </ActGate>

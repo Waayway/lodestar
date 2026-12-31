@@ -99,6 +99,12 @@ export function orphanHosts(hosts: HostView[], repo: string, builds: BuildView[]
   );
 }
 
+/** Whether an apply on `channel` of `repo` has to wait: the builder is on its head right now. */
+export function headBuilding(channels: ChannelView[], repo: string, channel: string): boolean {
+  const view = channels.find((c) => (c.repo ?? "default") === repo && c.name === channel);
+  return view?.build?.state === "building" && view.build.commit === view.head;
+}
+
 export type HostProblem = { tone: "bad" | "warn"; text: string };
 
 /** What about a machine should catch the eye in the rail, the worst of it; null when nothing.

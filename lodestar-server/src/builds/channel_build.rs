@@ -34,7 +34,8 @@ fn recorded(state: &AppState, key: &ChannelKey, commit: &str) -> Option<ChannelB
 }
 
 /// The build state of channel key `key` whose head is `head`: `building` while the gate builds
-/// for it, else the recorded result of the head. `None` when builds are off, the channel has no
+/// for it, else the recorded result of the head. A build of another commit (a promote candidate)
+/// does not hide the head's recorded result. `None` when builds are off, the channel has no
 /// Linux host or the head has no (complete) result yet.
 pub fn channel_build(
     state: &AppState,
@@ -50,6 +51,11 @@ pub fn channel_build(
         .get(&label)
         .cloned();
     if let Some(commit) = building {
+        if head != Some(commit.as_str())
+            && let Some(view) = head.and_then(|head| recorded(state, key, head))
+        {
+            return Some(view);
+        }
         return Some(ChannelBuildView {
             commit,
             state: "building".to_string(),

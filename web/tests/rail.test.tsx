@@ -486,3 +486,51 @@ describe("what is loud in the rail", () => {
     expect(off.className).toContain("text-muted");
   });
 });
+
+describe("an apply while the head is building", () => {
+  const snapshot = (commit: string) => ({
+    hosts: [],
+    channels: [{ ...channel("stable", HEAD), build: { commit, state: "building", failed_hosts: [], finished_at: null } }],
+    repos: [],
+    promote_candidate: null,
+    promote: null,
+    viewer: "alice",
+    demo: false,
+    services: [],
+  });
+  const press = async (commit: string) => {
+    const actions = fakeActions();
+    const never = () => new Promise<void>(() => {});
+    actions.applyHost.mockImplementation(never);
+    actions.applyChannel.mockImplementation(never);
+    const hosts = [host({ name: "router", channel: "stable", behind: 2 })];
+    render(
+      withActions(
+        actions,
+        <InspectorPane repo="default" channel="stable" pair={null} hosts={hosts} builds={[]} selection={{ kind: "none" }} now={NOW} />,
+        { snapshot: snapshot(commit) },
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply newest · 1 machine" }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Apply to 1 machine" }));
+    const row = document.querySelector('[data-layout="table"] [data-host="router"]')!;
+    const button = [...row.querySelectorAll("button")].find((b) => b.textContent === "Apply newest")!;
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    return button;
+  };
+
+  it("says both buttons are waiting for the build", async () => {
+    const button = await press(HEAD);
+    expect(button.textContent).toBe("Waiting for build");
+    expect(screen.getAllByRole("button", { name: "Waiting for build", hidden: true })).toHaveLength(2);
+  });
+
+  it("does not, while another commit is being built", async () => {
+    const button = await press(PREV);
+    expect(button.textContent).toBe("Sending");
+    expect(screen.queryByRole("button", { name: "Waiting for build", hidden: true })).toBeNull();
+  });
+});

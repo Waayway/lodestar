@@ -17,10 +17,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useActions, useActPermission } from "@/connection/hooks";
+import { useActions, useActPermission, useFleet } from "@/connection/hooks";
 import { Apply } from "@/icons";
 import { cn } from "@/lib/cn";
 import { behindLabel, count } from "@/lib/format";
+import { headBuilding } from "@/lib/rail";
 
 /** What the confirmation says beside a machine that will not switch right away. */
 function note(h: HostView): string {
@@ -43,12 +44,16 @@ export function ChannelApplyPrimary({
   className?: string;
 }) {
   const { applyChannel } = useActions();
+  const { snapshot } = useFleet();
   const act = useActPermission();
   // What the open dialog lists and sends, captured when it opened.
   const [listed, setListed] = useState<HostView[] | null>(null);
   const [sending, setSending] = useState(false);
   // The server skips the same ones: 0 behind. An unknown distance is applied.
   const targets = hosts.filter((h) => h.behind !== 0).sort((a, b) => a.name.localeCompare(b.name));
+  // The server answers only once the head is built (darwin machines are never built).
+  const waits =
+    targets.some((h) => h.os !== "darwin") && headBuilding(snapshot?.channels ?? [], repo ?? "default", channel);
   const named = repo === undefined ? channel : `${repo} / ${channel}`;
 
   async function confirm() {
@@ -82,7 +87,9 @@ export function ChannelApplyPrimary({
             <Button size="sm" disabled={sending || gate.disabled || targets.length === 0} title={gate.title}>
               <Apply aria-hidden="true" className={sending ? "animate-spin" : undefined} />
               {sending
-                ? "Applying"
+                ? waits
+                  ? "Waiting for build"
+                  : "Applying"
                 : targets.length === 0
                   ? "All up to date"
                   : `Apply newest · ${count(targets.length, "machine")}`}

@@ -2211,16 +2211,42 @@ async fn promote_waits_for_a_good_build_of_the_source_channel() {
 
 #[tokio::test]
 async fn promote_builds_the_candidate_for_the_target_when_the_source_has_no_machines() {
+    let hold = Arc::new(tokio::sync::Semaphore::new(1));
     let (environment, builder, origin, candidate) =
-        promote_env("stable", FakeBuilder::default()).await;
+        promote_env("stable", FakeBuilder::held(hold.clone())).await;
     environment.state.mirror.fetch().await.unwrap();
+    let stable = git(&origin.bare, &["rev-parse", "stable"]);
+    // The head of `stable` is built already.
+    environment
+        .state
+        .builds
+        .ensure_built(&environment.state, &stable, &[host("H1", "stable")])
+        .await
+        .unwrap();
 
     let (status, _, blocked) = try_promote(&environment, &candidate).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(blocked, "its build has not finished");
 
     // The head of `stable`, and the candidate for its machines.
-    assert_eq!(prebuild(&environment).await, 2);
+    environment.state.mirror.fetch().await.unwrap();
+    let tasks = lodestar_server::builds::prebuild_new_heads(&environment.state).await;
+    assert_eq!(tasks.len(), 2);
+    builder.entered.notified().await;
+    while builder.calls().len() < 2 {
+        builder.entered.notified().await;
+    }
+    // While the candidate builds, `stable` still shows its own head's result.
+    let channels = lodestar_server::state::channels(&environment.state).await;
+    let build = channels[0].build.clone().unwrap();
+    assert_eq!(
+        (build.commit, build.state),
+        (stable.clone(), "ok".to_string())
+    );
+    hold.add_permits(8);
+    for task in tasks {
+        task.await.unwrap();
+    }
     assert!(
         builder
             .calls()

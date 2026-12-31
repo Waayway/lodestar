@@ -377,7 +377,8 @@ inspector's machine table, not a sentence.
   outline `Log out` button right. **DemoBanner** above everything in demo mode.
 - **NavTabs** `{ route, downCount, fleet? = true }`: the Fleet, Builds and Services tabs under
   the header; Services carries a `bad` chip with the number of down services.
-- **PageShell** `{ route, loading, children }`: the frame the pages share.
+- **PageShell** `{ route, loading, children }`: the frame the pages share. With a snapshot but
+  no live feed it says above the page that what is shown may be out of date.
 - **Section** `{ title, icon?, label?, actions?, children }`: a small, quiet sentence-case
   heading with a rule to the right edge (Rail's `section.block h2`, not Control Room's
   uppercase instrument label); `actions` is a control at the right end of the heading row,

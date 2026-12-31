@@ -10,7 +10,8 @@ import type { Snapshot } from "@/bindings/Snapshot";
 import type { WsMessage } from "@/bindings/WsMessage";
 import { AUDIT_LIMIT, ConnectionProvider, reduceSnapshot } from "@/connection/ConnectionProvider";
 import { useAudit, useFleet } from "@/connection/hooks";
-import { host, me } from "./helpers";
+import { PageShell } from "@/components/layout/PageShell";
+import { fakeActions, host, me, withActions } from "./helpers";
 
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
   hosts: [host({ name: "desktop" })],
@@ -210,5 +211,20 @@ describe("ConnectionProvider", () => {
     expect(auditRequests).toHaveLength(2);
     await advance(5000);
     expect(auditRequests).toHaveLength(2);
+  });
+});
+
+describe("a page that lost its connection", () => {
+  it("says what it shows may be out of date", () => {
+    const show = (feed: "live" | "waiting") =>
+      render(
+        withActions(fakeActions(), <PageShell route="fleet" loading="Loading">{() => <p>machines</p>}</PageShell>, {
+          snapshot: snap(),
+          feed: feed === "live" ? { kind: "live" } : { kind: "waiting", retryAt: 0 },
+        }),
+      );
+    expect(show("live").container.textContent).not.toContain("out of date");
+    cleanup();
+    expect(show("waiting").container.textContent).toContain("may be out of date");
   });
 });

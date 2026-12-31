@@ -6,8 +6,9 @@ use std::sync::Mutex;
 
 use tokio::task::JoinHandle;
 
-use super::channel_gate::{build_channel_for, gated_hosts};
-use crate::repos::{ChannelKey, DEFAULT_REPO_NAME};
+use super::channel_gate::{build_channel_for, gated_hosts, known_failures};
+use super::promote_gate::promote_gate_key;
+use crate::repos::{ChannelKey, DEFAULT_REPO_NAME, Repo};
 use crate::state::AppState;
 
 /// One prebuild at a time; prebuilds still waiting for their turn collapse to the newest head of
@@ -36,7 +37,16 @@ pub fn spawn_prebuild_for(
     key: &ChannelKey,
     head: &str,
 ) -> Option<JoinHandle<()>> {
-    let label = key.index_key();
+    queue_prebuild(state, key.index_key(), key, head)
+}
+
+/// `spawn_prebuild_for`, waiting in the queue under `label`.
+fn queue_prebuild(
+    state: &AppState,
+    label: String,
+    key: &ChannelKey,
+    head: &str,
+) -> Option<JoinHandle<()>> {
     let queued = state
         .prebuilds
         .pending
@@ -50,7 +60,6 @@ pub fn spawn_prebuild_for(
     let key = key.clone();
     Some(tokio::spawn(async move {
         let _run = state.prebuilds.run.lock().await;
-        let label = key.index_key();
         let head = state
             .prebuilds
             .pending
@@ -74,7 +83,8 @@ pub fn spawn_prebuild_for(
 /// After a mirror fetch: queues a prebuild for every gated channel key whose head differs from the
 /// one it had at the previous call (the first call, at server start, prebuilds every head once),
 /// and for every head whose last build could not run once its backoff has passed (30 s doubling
-/// to 10 min, checked at each fetch). Returns the tasks it spawned; none while builds are off.
+/// to 10 min, checked at each fetch). A promote candidate the gate has no result for is queued
+/// too. Returns the tasks it spawned; none while builds are off.
 pub async fn prebuild_new_heads(state: &AppState) -> Vec<JoinHandle<()>> {
     if !state.config.builds.enable {
         return Vec::new();
@@ -94,6 +104,7 @@ pub async fn prebuild_new_heads(state: &AppState) -> Vec<JoinHandle<()>> {
         }
     }
     let mut tasks = Vec::new();
+    let mut queued = BTreeSet::new();
     for key in keys {
         let Some(repo) = state.repos.get(&key.repo) else {
             continue;
@@ -114,8 +125,42 @@ pub async fn prebuild_new_heads(state: &AppState) -> Vec<JoinHandle<()>> {
         let due =
             state.build_backoff.waiting(&label, &head) && state.build_backoff.ready(&label, &head);
         if moved || due {
+            queued.insert((label, head.clone()));
             tasks.extend(spawn_prebuild_for(state, &key, &head));
         }
     }
+    for repo in state.repos.iter() {
+        tasks.extend(prebuild_candidate(state, repo, &queued).await);
+    }
     tasks
+}
+
+/// Queues the build a promote of `repo` waits for, when nothing else builds it: the candidate is
+/// not the head of a channel with machines (the source channel has none), or hosts were added
+/// since it was built.
+async fn prebuild_candidate(
+    state: &AppState,
+    repo: &Repo,
+    queued: &BTreeSet<(String, String)>,
+) -> Option<JoinHandle<()>> {
+    let key = promote_gate_key(state, repo)?;
+    let commit = repo.mirror.promote_candidate().await?;
+    let label = key.index_key();
+    let building = state
+        .building
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&label)
+        == Some(&commit);
+    let backing_off =
+        state.build_backoff.waiting(&label, &commit) && !state.build_backoff.ready(&label, &commit);
+    if building
+        || backing_off
+        || queued.contains(&(label.clone(), commit.clone()))
+        || known_failures(state, &key, &commit).is_some()
+    {
+        return None;
+    }
+    // A queue of its own, so it does not replace a waiting build of the channel's head.
+    queue_prebuild(state, format!("{label}?promote"), &key, &commit)
 }

@@ -13,6 +13,13 @@ A channel is a branch of your flake repository. Every host follows exactly one
 - `stable`: servers follow it. Move it forward with **Promote** in the
   dashboard or `lodestar promote --yes` (fast-forward only).
 
+With builds on, promote waits for a good build of the commit: the source channel's when it
+has Linux machines, else the server builds the commit for the target channel's machines
+first. The dashboard disables the button meanwhile, and the server refuses
+`lodestar promote --yes` with the reason. For a repo whose target branch no machine follows
+and nothing else reads, turn promote off:
+`services.lodestar-server.repos.<name>.promote = null;`.
+
 Promote is configured with `services.lodestar-server.promote` (default
 `unstable` → `stable`; `null` turns it off). With a single `main` channel you
 don't need it.

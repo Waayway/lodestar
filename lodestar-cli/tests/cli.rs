@@ -757,6 +757,7 @@ fn repo_view(
             to: to.into(),
         }),
         promote_candidate: candidate,
+        promote_blocked: None,
     }
 }
 

@@ -300,9 +300,10 @@ inspector's machine table, not a sentence.
   no head says "no head". Channels outside the pair follow after a separator. Not on the Fleet
   page today (the rail's own `ChannelSwitcher` + `ChannelApplyPrimary` + `PromoteDialog` cover
   that ground); kept as a primitive other surfaces can still reach for.
-- **PromoteDialog** `{ candidate, pair: PromoteChannels, channels }` (`PromoteDialog.tsx`):
-  the strip's Promote button and the confirmation behind it, which pins the commit it showed
-  when it opened.
+- **PromoteDialog** `{ candidate, pair: PromoteChannels, channels, repo?, blocked? }`
+  (`PromoteDialog.tsx`): the Promote button and the confirmation behind it, which pins the
+  commit it showed when it opened. With `blocked` (`RepoView.promote_blocked`) the button is
+  disabled and the reason is written under it.
 - **HostTable** `{ hosts, now, promote, mode: GroupMode }`: every machine in sections
   (`groupHosts(hosts, mode)`), each section by channel then name, empty sections left out.
   `"status"` sections are "needs attention", "updating", "off", "ok"; `"type"` sections are

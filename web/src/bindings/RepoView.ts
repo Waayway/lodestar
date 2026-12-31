@@ -30,4 +30,9 @@ promote: PromoteChannels | null,
  * The `from` head ready to promote to `to` for this repo, or `None` (additive, PR 8; same
  * rule as `Mirror::promote_candidate`).
  */
-promote_candidate: string | null, };
+promote_candidate: string | null, 
+/**
+ * Why `promote_candidate` cannot be promoted yet (its build is not done and good); unset
+ * when it can.
+ */
+promote_blocked?: string, };

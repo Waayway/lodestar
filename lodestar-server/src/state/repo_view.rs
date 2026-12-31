@@ -8,6 +8,7 @@ use futures::future::join_all;
 use lodestar_proto::RepoView;
 
 use super::AppState;
+use crate::builds::promote_blocked;
 use crate::config::HostsSource;
 use crate::repos::Repo;
 
@@ -47,6 +48,9 @@ async fn heads(repo: &Repo) -> BTreeMap<String, String> {
 pub async fn repo_views(state: &AppState) -> Vec<RepoView> {
     join_all(state.repos.iter().map(|repo| async move {
         let (heads, promote_candidate) = tokio::join!(heads(repo), repo.mirror.promote_candidate());
+        let blocked = promote_candidate
+            .as_deref()
+            .and_then(|commit| promote_blocked(state, repo, commit));
         RepoView {
             name: repo.name.clone(),
             hosts: repo.hosts().len() as u32,
@@ -54,6 +58,7 @@ pub async fn repo_views(state: &AppState) -> Vec<RepoView> {
             heads,
             promote: repo.mirror.promote_channels().cloned(),
             promote_candidate,
+            promote_blocked: blocked,
         }
     }))
     .await

@@ -282,3 +282,26 @@ describe("promote acts on its own repo", () => {
     await flush();
   });
 });
+
+describe("promote waits for a good build", () => {
+  const promoteButton = () => screen.getByRole("button", { name: `Promote ${shortRev("a".repeat(40))}` }) as HTMLButtonElement;
+
+  it("is disabled with the reason while the server says the candidate is blocked", () => {
+    const snap = twoRepoSnap();
+    snap.repos = [
+      repoView({ name: "servers", promote_candidate: "a".repeat(40), promote_blocked: "its build has not finished" }),
+      snap.repos[1],
+    ];
+    const { container } = show(snap);
+    expect(promoteButton().disabled).toBe(true);
+    expect(container.querySelector("[data-promote-blocked]")!.textContent).toBe(
+      "Promote waits for a good build: its build has not finished.",
+    );
+  });
+
+  it("is offered once nothing blocks it", () => {
+    const { container } = show(twoRepoSnap());
+    expect(promoteButton().disabled).toBe(false);
+    expect(container.querySelector("[data-promote-blocked]")).toBeNull();
+  });
+});

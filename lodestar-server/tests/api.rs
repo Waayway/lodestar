@@ -2110,3 +2110,131 @@ async fn channel_apply_skips_machines_up_to_date_and_keeps_to_the_named_ones() {
     assert!(applied_names(&http, &url, None).await.is_empty());
     assert_eq!(fake.lock().unwrap().applied.len(), sent);
 }
+
+/// A server with the build gate on, `stable` one commit behind `unstable`, and one host on
+/// `channel`. Returns the environment, the builder and the promote candidate.
+async fn promote_env(
+    channel: &str,
+    builder: FakeBuilder,
+) -> (Env, Arc<FakeBuilder>, Origin, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin::new(dir.path());
+    origin.commit("one", "stable");
+    origin.push("unstable");
+    let candidate = origin.commit("two", "unstable");
+    let builder = Arc::new(builder);
+    let agent = fake_agent(Shared::default()).await;
+    let bare = origin.bare.clone();
+    let environment = env_build(
+        dir,
+        bare.to_str().unwrap(),
+        agent,
+        vec![host("H1", channel)],
+        AccessConfig::Disabled,
+        Vec::new(),
+        Default::default(),
+        None,
+        Some((builder.clone(), true)),
+    )
+    .await;
+    (environment, builder, origin, candidate)
+}
+
+/// The status and error of a promote, and why the snapshot says it is blocked.
+async fn try_promote(environment: &Env, commit: &str) -> (StatusCode, String, Value) {
+    let http = dashboard_client();
+    let snapshot: Value = http
+        .get(format!("{}/api/snapshot", environment.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let response = http
+        .post(format!("{}/api/promote", environment.base))
+        .json(&json!({ "commit": commit }))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let body: Value = response.json().await.unwrap();
+    let error = body["error"].as_str().unwrap_or_default().to_string();
+    (
+        status,
+        error,
+        snapshot["repos"][0]["promote_blocked"].clone(),
+    )
+}
+
+async fn prebuild(environment: &Env) -> usize {
+    environment.state.mirror.fetch().await.unwrap();
+    let tasks = lodestar_server::builds::prebuild_new_heads(&environment.state).await;
+    let count = tasks.len();
+    for task in tasks {
+        task.await.unwrap();
+    }
+    count
+}
+
+#[tokio::test]
+async fn promote_waits_for_a_good_build_of_the_source_channel() {
+    let (environment, builder, origin, candidate) =
+        promote_env("unstable", FakeBuilder::failing(&["H1"])).await;
+    environment.state.mirror.fetch().await.unwrap();
+    let stable = git(&origin.bare, &["rev-parse", "stable"]);
+
+    let (status, error, blocked) = try_promote(&environment, &candidate).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(error.contains("its build has not finished"), "{error}");
+    assert_eq!(blocked, "its build has not finished");
+
+    prebuild(&environment).await;
+    let (status, error, blocked) = try_promote(&environment, &candidate).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(error.contains("its build failed on H1"), "{error}");
+    assert_eq!(blocked, "its build failed on H1");
+    assert_eq!(git(&origin.bare, &["rev-parse", "stable"]), stable);
+    let audit = db::recent_audit(&environment.state.db, 100).await.unwrap();
+    assert_eq!(audit_kinds(&audit, "promote-refused").len(), 2);
+    assert!(audit_kinds(&audit, "promote").is_empty());
+
+    builder.fail.lock().unwrap().clear();
+    environment.state.builds.retry(&candidate).await.unwrap();
+    // No head moved: the candidate is queued because it has no result.
+    assert_eq!(prebuild(&environment).await, 1);
+    let (status, error, blocked) = try_promote(&environment, &candidate).await;
+    assert_eq!(status, StatusCode::OK, "{error}");
+    assert_eq!(blocked, Value::Null);
+    assert_eq!(git(&origin.bare, &["rev-parse", "stable"]), candidate);
+}
+
+#[tokio::test]
+async fn promote_builds_the_candidate_for_the_target_when_the_source_has_no_machines() {
+    let (environment, builder, origin, candidate) =
+        promote_env("stable", FakeBuilder::default()).await;
+    environment.state.mirror.fetch().await.unwrap();
+
+    let (status, _, blocked) = try_promote(&environment, &candidate).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(blocked, "its build has not finished");
+
+    // The head of `stable`, and the candidate for its machines.
+    assert_eq!(prebuild(&environment).await, 2);
+    assert!(
+        builder
+            .calls()
+            .contains(&(candidate.clone(), vec!["H1".to_string()])),
+        "{:?}",
+        builder.calls()
+    );
+    // Built for `stable` is not published as `stable`'s head before the promote.
+    let heads = environment.state.builds.channel_heads();
+    assert_ne!(heads["stable"].current, candidate);
+    assert_eq!(prebuild(&environment).await, 0);
+
+    let (status, error, blocked) = try_promote(&environment, &candidate).await;
+    assert_eq!(status, StatusCode::OK, "{error}");
+    assert_eq!(blocked, Value::Null);
+    assert_eq!(git(&origin.bare, &["rev-parse", "stable"]), candidate);
+}

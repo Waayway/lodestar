@@ -389,6 +389,10 @@ somewhere. It is a non-force push from the server to `pushUrl`, refused unless
 `stable` is an ancestor of the commit. Configure the pair with
 `services.lodestar-server.promote`, or set it to `null` to hide it.
 
+With builds on, a commit can be promoted only once its build is done and good: the
+source channel's build, or, when no Linux machine follows that channel, a build for the
+target channel's machines, which the server starts itself.
+
 ## Limitations
 
 - No option yet to advertise a Tailscale tag on agent hosts.

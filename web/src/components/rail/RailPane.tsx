@@ -28,6 +28,7 @@ export function RailPane({
   hosts,
   pair,
   candidate,
+  promoteBlocked,
   selection,
   now,
   hidden,
@@ -45,6 +46,8 @@ export function RailPane({
   hosts: HostView[];
   pair: PromoteChannels | null;
   candidate: string | null;
+  /** Why the candidate cannot be promoted yet. */
+  promoteBlocked?: string;
   selection: Selection;
   now: number;
   hidden: boolean;
@@ -132,7 +135,13 @@ export function RailPane({
       </div>
       {pair && candidate !== null && (
         <div className="border-line border-t p-3">
-          <PromoteDialog candidate={candidate} pair={pair} channels={channels} repo={repoArg} />
+          <PromoteDialog
+            candidate={candidate}
+            pair={pair}
+            channels={channels}
+            repo={repoArg}
+            blocked={promoteBlocked}
+          />
         </div>
       )}
     </div>

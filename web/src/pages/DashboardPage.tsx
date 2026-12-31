@@ -110,6 +110,7 @@ function FleetRail({
           hosts={hosts}
           pair={repoView.promote}
           candidate={repoView.promote_candidate}
+          promoteBlocked={repoView.promote_blocked}
           selection={route.selection}
           now={now}
           hidden={route.selection.kind !== "none"}

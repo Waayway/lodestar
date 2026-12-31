@@ -31,6 +31,7 @@ async function push(stream: ReturnType<typeof fakeBuildStream>, text: string) {
 }
 
 beforeEach(() => {
+  vi.unstubAllGlobals();
   // Never resolves: every test drives the panel through the WebSocket push only.
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
 });
@@ -101,5 +102,79 @@ describe("BuildLogPanel", () => {
     expect(createObjectURL).toHaveBeenCalled();
     expect(clicked).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:fake");
+  });
+});
+
+describe("BuildLogPanel while a build is running", () => {
+  /** Answers like the server during a build: `eof` is never true, so the log is followed by
+   * WebSocket. Answers `eof` after 20 requests, so a runaway loop still ends the test. */
+  function serveRunningLog(initial: string) {
+    let file = initial;
+    const offsets: number[] = [];
+    const held: (() => void)[] = [];
+    let holding = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const offset = Number(new URL(url, "http://x").searchParams.get("offset"));
+        offsets.push(offset);
+        if (holding) await new Promise<void>((done) => held.push(done));
+        const data = file.slice(offset);
+        const body = { commit: REV, offset, data, next: offset + data.length, eof: offsets.length >= 20 };
+        return new Response(JSON.stringify(body));
+      }),
+    );
+    return {
+      offsets,
+      append: (text: string) => (file += text),
+      hold: () => (holding = true),
+      release: () => {
+        holding = false;
+        for (const done of held.splice(0)) done();
+      },
+    };
+  }
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 30)));
+  const push = (stream: ReturnType<typeof fakeBuildStream>, text: string, offset: number) =>
+    stream.pushLog({ ...chunk(text, offset), eof: false });
+
+  it("stops asking once it has caught up, and still appends what is pushed", async () => {
+    const server = serveRunningLog("first\n");
+    const { stream } = show();
+    await settle();
+    // One request for the log, one that finds nothing new, and no more.
+    expect(server.offsets).toEqual([0, 6]);
+    await act(async () => push(stream, "second\n", 6));
+    expect(screen.getByText("second")).toBeTruthy();
+    expect(server.offsets).toEqual([0, 6]);
+  });
+
+  it("catches up after a gap with one request at a time", async () => {
+    const server = serveRunningLog("first\n");
+    const { stream } = show();
+    await settle();
+    server.offsets.length = 0;
+    server.hold();
+    server.append("second\nthird\n");
+    await act(async () => {
+      push(stream, "third\n", 13);
+      push(stream, "fourth\n", 19);
+    });
+    expect(server.offsets).toEqual([6]);
+    server.release();
+    await settle();
+    expect(screen.getByText("third")).toBeTruthy();
+    // The held request, its "nothing new", and the one asked for meanwhile.
+    expect(server.offsets).toEqual([6, 19, 19]);
+  });
+
+  it("catches up after a reconnect, when no later push would show the gap", async () => {
+    const server = serveRunningLog("first\n");
+    const { stream } = show();
+    await settle();
+    server.append("last\n");
+    await act(async () => stream.resync());
+    await settle();
+    expect(screen.getByText("last")).toBeTruthy();
   });
 });

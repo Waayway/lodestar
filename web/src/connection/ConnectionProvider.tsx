@@ -125,6 +125,8 @@ export const UPDATES_POLL_MS = 5000;
 export type BuildStream = {
   onBuildLog: (commit: string, onChunk: (chunk: BuildLogChunk) => void) => () => void;
   onBuildProgress: (commit: string, onView: (view: BuildProgressView) => void) => () => void;
+  /** Called when pushes may have been missed, or a build's state changed. */
+  onResync: (listener: () => void) => () => void;
 };
 
 export const StateContext = createContext<ConnectionState | null>(null);
@@ -158,6 +160,7 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
   const heads = useRef("");
   const buildLogListeners = useRef(new Map<string, Set<(chunk: BuildLogChunk) => void>>());
   const buildProgressListeners = useRef(new Map<string, Set<(view: BuildProgressView) => void>>());
+  const resyncListeners = useRef(new Set<() => void>());
   const buildStream = useMemo<BuildStream>(
     () => ({
       onBuildLog(commit, onChunk) {
@@ -178,6 +181,12 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
         return () => {
           set.delete(onView);
           if (set.size === 0) listeners.delete(commit);
+        };
+      },
+      onResync(listener) {
+        resyncListeners.current.add(listener);
+        return () => {
+          resyncListeners.current.delete(listener);
         };
       },
     }),
@@ -356,6 +365,9 @@ export function ConnectionProvider({ children }: { children: ComponentChildren }
             const w = watchLog(o, m);
             if (w.running !== o.running) setOpenLog({ ...o, running: w.running });
             if (w.refetch) fetchLog();
+          }
+          if (m.type === "snapshot" || m.type === "channels_updated") {
+            for (const listener of resyncListeners.current) listener();
           }
           switch (m.type) {
             case "host_updated":

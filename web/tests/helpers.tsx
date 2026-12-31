@@ -126,6 +126,7 @@ export function connectionState(over: Partial<ConnectionState> = {}): Connection
 export function fakeBuildStream(): BuildStream & {
   pushLog: (chunk: BuildLogChunk) => void;
   pushProgress: (view: BuildProgressView) => void;
+  resync: () => void;
 } {
   const logListeners = new Map<string, Set<(chunk: BuildLogChunk) => void>>();
   const progressListeners = new Map<string, Set<(view: BuildProgressView) => void>>();
@@ -135,7 +136,15 @@ export function fakeBuildStream(): BuildStream & {
     listeners.set(commit, set);
     return () => set.delete(onValue);
   };
+  const resyncListeners = new Set<() => void>();
   return {
+    onResync(listener) {
+      resyncListeners.add(listener);
+      return () => void resyncListeners.delete(listener);
+    },
+    resync() {
+      for (const listener of resyncListeners) listener();
+    },
     onBuildLog: (commit, onChunk) => subscribe(logListeners, commit, onChunk),
     onBuildProgress: (commit, onView) => subscribe(progressListeners, commit, onView),
     pushLog(chunk) {

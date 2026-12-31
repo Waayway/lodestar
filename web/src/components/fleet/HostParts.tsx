@@ -263,12 +263,15 @@ export function HostActions({
             size="sm"
             variant={!primary ? "ghost" : h.behind === 0 ? "outline" : "default"}
             disabled={sending || applying || gate.disabled}
-            title={gate.title}
+            title={gate.title ?? "Apply newest"}
             onClick={gate.disabled ? undefined : apply}
             className={cn(wide && "flex-1", !primary && "border-line text-muted hover:text-fg")}
           >
             <Apply aria-hidden="true" />
-            {sending ? (waits ? "Waiting for build" : "Sending") : applying ? "Applying" : "Apply newest"}
+            {/* A table row is narrow just above 900 px: the icon alone, so it fits. */}
+            <span className={cn(!wide && !primary && !sending && !applying && "max-[1000px]:sr-only")}>
+              {sending ? (waits ? "Waiting for build" : "Sending") : applying ? "Applying" : "Apply newest"}
+            </span>
           </Button>
         )}
       </ActGate>

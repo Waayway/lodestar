@@ -412,7 +412,8 @@ hands it `{ disabled, title }` from `useActPermission()`.
   that, the rail with the machines under it, or the selected commit or machine with a back
   link.
 - The inspector's own Machines table: a four-column table from 900 px with no minimum width, a
-  list of stacked cards below. Neither the page nor the table scrolls sideways at any width.
+  list of stacked cards below. Under 1000 px a row's idle "Apply newest" is its icon alone
+  (the words stay for screen readers and the tooltip), so the table fits. Neither the page nor the table scrolls sideways at any width.
 
 ## Motion and accessibility
 

@@ -555,3 +555,14 @@ describe("labels on the fleet page", () => {
     );
   });
 });
+
+describe("the machine table just above the two-pane width", () => {
+  it("shortens a row's idle apply to its icon, keeping its name, but not the card's", () => {
+    const { container } = renderInspector({ builds: [], hosts: [host({ name: "a", behind: 2 })] });
+    const label = (layout: string) =>
+      [...container.querySelectorAll(`[data-layout="${layout}"] [data-host="a"] button`)].at(-1)!.querySelector("span")!;
+    expect(label("table").className).toContain("max-[1000px]:sr-only");
+    expect(label("table").textContent).toBe("Apply newest");
+    expect(label("cards").className).not.toContain("sr-only");
+  });
+});
